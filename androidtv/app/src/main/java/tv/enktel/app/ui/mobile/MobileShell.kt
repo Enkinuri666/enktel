@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -450,6 +451,12 @@ private fun BottomTabBar(current: String, onTab: (MobileTab) -> Unit, modifier: 
 
 @Composable
 private fun MoreSheet(nav: NavHostController, onDismiss: () -> Unit) {
+    // Three tiles to a row on a tablet or an opened foldable, two on a phone,
+    // and the sheet capped and centred when there is width to spare — a
+    // full-width sheet on a 900 dp tablet stretched two tiles across the whole
+    // screen. Same 600 dp "not a phone" threshold the nav rail uses.
+    val wide = !tv.enktel.app.ui.components.rememberScreenShape().narrow
+    val columns = if (wide) 3 else 2
     Box(
         Modifier
             .fillMaxSize()
@@ -462,6 +469,7 @@ private fun MoreSheet(nav: NavHostController, onDismiss: () -> Unit) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .widthIn(max = if (wide) 720.dp else androidx.compose.ui.unit.Dp.Unspecified)
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(tv.enktel.app.ui.theme.EnktelSurface)
                 .navigationBarsPadding()
@@ -512,7 +520,7 @@ private fun MoreSheet(nav: NavHostController, onDismiss: () -> Unit) {
             // tiles fill the sheet's width, halve the height and look like a
             // launcher rather than a menu. An odd tail keeps its left column and
             // a spacer balances the row.
-            entries.chunked(2).forEach { pairRow ->
+            entries.chunked(columns).forEach { pairRow ->
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -565,7 +573,9 @@ private fun MoreSheet(nav: NavHostController, onDismiss: () -> Unit) {
                             )
                         }
                     }
-                    if (pairRow.size == 1) {
+                    // Fill the row's empty columns so the last tiles keep their
+                    // width instead of stretching across the gap.
+                    repeat(columns - pairRow.size) {
                         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                     }
                 }

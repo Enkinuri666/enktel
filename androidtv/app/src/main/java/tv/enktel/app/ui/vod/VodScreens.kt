@@ -280,6 +280,22 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
     val loading = arranged == null
     val gate = rememberParentalGate(graph, "vod")
 
+    // Pull-to-refresh (phone only — see PullRefreshBox). Re-syncs the catalogue;
+    // the grid is a Flow and redraws as the new rows land.
+    var vodRefreshing by remember(p.id) { mutableStateOf(false) }
+    val onVodRefresh = {
+        if (!vodRefreshing) {
+            vodRefreshing = true
+            scope.launch {
+                try { graph.content.refreshAll(p) }
+                catch (ce: kotlinx.coroutines.CancellationException) { throw ce }
+                catch (_: Exception) { /* best-effort */ }
+                vodRefreshing = false
+            }
+        }
+        Unit
+    }
+
     // v1.26.0 — phone portrait uses chip-row + full-width grid instead of a
     // vertical sidebar, so the poster grid isn't squeezed into a single
     // column on ~410 dp handsets. TV and tablet/landscape keep the sidebar.
@@ -312,6 +328,7 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
                     decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
                     onSort = { scope.launch { graph.settings.setVodSort(it) } },
                     query = query, onQuery = { query = it },
+                    refreshing = vodRefreshing, onRefresh = onVodRefresh,
                 )
             }
         } else Row(Modifier.fillMaxSize()) {
@@ -330,6 +347,7 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
                     decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
                     onSort = { scope.launch { graph.settings.setVodSort(it) } },
                     query = query, onQuery = { query = it },
+                    refreshing = vodRefreshing, onRefresh = onVodRefresh,
                 )
             }
         }
@@ -354,6 +372,8 @@ private fun MoviesGrid(
     onSort: (String) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
+    refreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         FilterBar(
@@ -389,6 +409,12 @@ private fun MoviesGrid(
                 signature = listOf(cat, genreFilter, decadeFilter, query, sort).joinToString("\u0001"),
                 itemCount = movies.size + heroSlots,
             )
+            tv.enktel.app.ui.components.PullRefreshBox(
+                refreshing = refreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize(),
+                enabled = tv.enktel.app.BuildConfig.FLAVOR == "mobile",
+            ) {
             LazyVerticalGrid(
                 // v1.25.0/v1.26.0 — denser adaptive grid: 104-118 dp cells.
                 columns = GridCells.Adaptive(cellSize),
@@ -426,6 +452,7 @@ private fun MoviesGrid(
                     )
                 }
             }
+            }
         }
     }
 }
@@ -447,6 +474,8 @@ private fun SeriesGrid(
     onSort: (String) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
+    refreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         FilterBar(
@@ -478,6 +507,12 @@ private fun SeriesGrid(
                 signature = listOf(cat, genreFilter, decadeFilter, query, sort).joinToString("\u0001"),
                 itemCount = series.size + heroSlots,
             )
+            tv.enktel.app.ui.components.PullRefreshBox(
+                refreshing = refreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize(),
+                enabled = tv.enktel.app.BuildConfig.FLAVOR == "mobile",
+            ) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(cellSize),
                 state = pos.state,
@@ -514,6 +549,7 @@ private fun SeriesGrid(
                     )
                 }
             }
+            }
         }
     }
 }
@@ -547,6 +583,21 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
     val series = arranged.orEmpty()
     val loading = arranged == null
 
+    // Pull-to-refresh (phone only — see PullRefreshBox). Re-syncs the catalogue.
+    var vodRefreshing by remember(p.id) { mutableStateOf(false) }
+    val onVodRefresh = {
+        if (!vodRefreshing) {
+            vodRefreshing = true
+            scope.launch {
+                try { graph.content.refreshAll(p) }
+                catch (ce: kotlinx.coroutines.CancellationException) { throw ce }
+                catch (_: Exception) { /* best-effort */ }
+                vodRefreshing = false
+            }
+        }
+        Unit
+    }
+
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
     val shape = tv.enktel.app.ui.components.rememberScreenShape()
     val narrow = tv.enktel.app.BuildConfig.FLAVOR == "mobile" && shape.narrow
@@ -576,6 +627,7 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
                     decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
                     onSort = { scope.launch { graph.settings.setVodSort(it) } },
                     query = query, onQuery = { query = it },
+                    refreshing = vodRefreshing, onRefresh = onVodRefresh,
                 )
             }
         } else Row(Modifier.fillMaxSize()) {
@@ -594,6 +646,7 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
                     decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
                     onSort = { scope.launch { graph.settings.setVodSort(it) } },
                     query = query, onQuery = { query = it },
+                    refreshing = vodRefreshing, onRefresh = onVodRefresh,
                 )
             }
         }
