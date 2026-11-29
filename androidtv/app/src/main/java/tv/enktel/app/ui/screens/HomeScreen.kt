@@ -328,6 +328,9 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
         // Live Now — Trending Channels: favourites first, otherwise the head of
         // the lineup, each with what is on and how far through it is.
         if (liveNow.isNotEmpty()) {
+            item(contentType = "sectionHeader") { HomeSectionHeader("On now", gutter) }
+        }
+        if (liveNow.isNotEmpty()) {
             item(key = "liveNow", contentType = "liveNow") {
                 var nowByEpg by remember { mutableStateOf<Map<String, tv.enktel.app.data.db.EpgProgram>>(emptyMap()) }
                 LaunchedEffect(liveNow, p.id) {
@@ -354,6 +357,9 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                     )
                 }
             }
+        }
+        if (continueWatching.isNotEmpty() || watchlist.isNotEmpty()) {
+            item(contentType = "sectionHeader") { HomeSectionHeader("Jump back in", gutter) }
         }
         if (continueWatching.isNotEmpty()) {
             item {
@@ -416,6 +422,9 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
         // what people open the app to find. It is empty on a first sync (see
         // FreshCatalogue) and empty when a refresh added nothing — both of
         // which are true statements, so it just hides.
+        if (justAdded.isNotEmpty() || latestReleases.isNotEmpty()) {
+            item(contentType = "sectionHeader") { HomeSectionHeader("New & fresh", gutter) }
+        }
         if (justAdded.isNotEmpty()) {
             item {
                 ContentRail(
@@ -480,6 +489,12 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
         // "#3 TOP 10" since v1.27; the rails that actually are a top ten said
         // nothing. Only the first ten get a numeral, because that is the claim
         // the rail can honestly make.
+        if (topRated.isNotEmpty() || newSeries.isNotEmpty() || documentaries.isNotEmpty() ||
+            becauseYouWatched.isNotEmpty() || trending.isNotEmpty() || topPicks.isNotEmpty() ||
+            newThisWeek.isNotEmpty()
+        ) {
+            item(contentType = "sectionHeader") { HomeSectionHeader("Recommended for you", gutter) }
+        }
         if (topRated.isNotEmpty()) {
             item {
                 tv.enktel.app.ui.components.ContentRailIndexed(
@@ -590,6 +605,11 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
         // Rendered as its own group so users who "just want a vibe" can
         // browse the way they actually think about content instead of
         // hunting through raw genre grids.
+        if (moodFastPaced.isNotEmpty() || moodGritty.isNotEmpty() || moodMindBending.isNotEmpty() ||
+            moodLateNight.isNotEmpty() || moodFeelGood.isNotEmpty()
+        ) {
+            item(contentType = "sectionHeader") { HomeSectionHeader("Browse by mood", gutter) }
+        }
         if (moodFastPaced.isNotEmpty()) {
             item {
                 ContentRail(
@@ -655,6 +675,11 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                         onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId)
                 }
             }
+        }
+        if (recentRecordings.isNotEmpty() || favChannels.isNotEmpty() ||
+            favMovies.isNotEmpty() || allChannels.isNotEmpty()
+        ) {
+            item(contentType = "sectionHeader") { HomeSectionHeader("Your library", gutter) }
         }
         if (recentRecordings.isNotEmpty()) {
             item {
@@ -757,6 +782,26 @@ private fun HeroPill(text: String, accent: Boolean = false) {
             maxLines = 1,
         )
     }
+}
+
+/**
+ * A band heading for the home page.
+ *
+ * Home had grown to ~20 rails in a flat stack, so the structure was carried
+ * entirely by each rail's own title and the viewer had to read all twenty to
+ * find the shape of the page. Grouping them under a few headings — Jump back
+ * in, On now, New & fresh, Recommended, Browse by mood, Your library — turns
+ * the scroll into a table of contents. Each heading only renders when its band
+ * has at least one rail, so an empty catalogue never shows an orphan label.
+ */
+@Composable
+private fun HomeSectionHeader(title: String, gutter: androidx.compose.ui.unit.Dp) {
+    Text(
+        title,
+        style = tv.enktel.app.ui.theme.EnktelType.title,
+        color = tv.enktel.app.ui.theme.EnktelText,
+        modifier = Modifier.padding(start = gutter, end = gutter, top = 6.dp, bottom = 2.dp),
+    )
 }
 
 /**
@@ -902,11 +947,25 @@ private fun HeroBanner(
                 Spacer(Modifier.height(10.dp))
                 // Metadata as pills rather than a dotted text line: the same
                 // facts, but they read as a premium hero rather than a caption.
+                // Genre already has its own line above, so the pills are the
+                // numbers — rating and year — rather than repeating it.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (current.rating > 0) HeroPill("★ ${"%.1f".format(current.rating)}", accent = true)
                     if (current.year > 0) HeroPill("${current.year}")
-                    if (current.genre.isNotBlank()) HeroPill(current.genre.take(22))
                 }
+            }
+            // One-line synopsis under the metadata — a featured title that says
+            // what it is beats one that only shows its name.
+            if (current.plot.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    current.plot,
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = if (isMobile) 13.sp else 15.sp,
+                    lineHeight = if (isMobile) 18.sp else 21.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Spacer(Modifier.height(if (isMobile) 14.dp else 16.dp))
             val scope = androidx.compose.runtime.rememberCoroutineScope()
