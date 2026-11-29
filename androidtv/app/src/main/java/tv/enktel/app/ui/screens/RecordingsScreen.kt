@@ -69,6 +69,7 @@ fun RecordingsScreen(graph: AppGraph, nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var pendingDelete by remember { mutableStateOf<Recording?>(null) }
+    var pendingClearInactive by remember { mutableStateOf(false) }
     val toaster = tv.enktel.app.ui.components.LocalToaster.current
 
     // Whether a scheduled recording can start with the app closed — see
@@ -173,7 +174,12 @@ fun RecordingsScreen(graph: AppGraph, nav: NavHostController) {
             )
         }
 
-        recordingSection(title = "Failed & Cancelled", accent = liveAccent, items = inactive) { rec ->
+        recordingSection(
+            title = "Failed & Cancelled",
+            accent = liveAccent,
+            items = inactive,
+            headerAction = { FocusButton("Clear all", onClick = { pendingClearInactive = true }) },
+        ) { rec ->
             RecordingRow(rec = rec, onPlay = null, onStopOrCancel = null, onDelete = { pendingDelete = rec })
         }
     }
@@ -200,12 +206,36 @@ fun RecordingsScreen(graph: AppGraph, nav: NavHostController) {
             onDismiss = { pendingDelete = null },
         )
     }
+
+    if (pendingClearInactive) {
+        ConfirmDialog(
+            title = "Clear failed & cancelled?",
+            message = "Remove all ${inactive.size} failed and cancelled " +
+                "recording${if (inactive.size == 1) "" else "s"} from the list. " +
+                "Completed and scheduled recordings are left alone.",
+            confirmLabel = "Clear all",
+            onConfirm = {
+                scope.launch {
+                    // Delete any partial files these rows left behind, then drop
+                    // the rows in one query. Snapshot the list first — it is a
+                    // live flow and will empty under us as the delete lands.
+                    inactive.forEach { rec ->
+                        if (rec.filePath.isNotBlank()) runCatching { File(rec.filePath).delete() }
+                    }
+                    runCatching { graph.db.recordingDao().clearInactive() }
+                }
+                pendingClearInactive = false
+            },
+            onDismiss = { pendingClearInactive = false },
+        )
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.recordingSection(
     title: String,
     accent: Color,
     items: List<Recording>,
+    headerAction: (@Composable () -> Unit)? = null,
     row: @Composable (Recording) -> Unit,
 ) {
     if (items.isEmpty()) return
@@ -222,6 +252,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recordingSection(
             Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = 0.3.sp)
             Spacer(Modifier.width(10.dp))
             Badge(items.size.toString(), accent)
+            // A section-level action — the "Clear all" on Failed & Cancelled —
+            // pushed to the right of its header.
+            if (headerAction != null) {
+                Spacer(Modifier.weight(1f))
+                headerAction()
+            }
         }
     }
     items(items, key = { it.id }) { rec ->
@@ -379,8 +415,19 @@ private fun RecordingFacts(rec: Recording, modifier: Modifier = Modifier) {
             }
         }
         Text(
-            "${rec.channelName} · ${TimeFormat.format("EEE d MMM HH:mm", rec.startMs)}" +
-                if (rec.sizeBytes > 0) " · ${formatBytes(rec.sizeBytes)}" else "",
+            buildString {
+                append(rec.channelName)
+                append(" · ")
+                append(TimeFormat.format("EEE d MMM HH:mm", rec.startMs))
+                // A finished recording's length, next to its size: "412 MB"
+                // says how much disk, "48 min" says how much to watch, and the
+                // row had only ever shown the first.
+                if (rec.status == "DONE") {
+                    tv.enktel.app.dvr.RecordingOutcome.lengthLabel(rec.startMs, rec.endMs)
+                        ?.let { append(" · "); append(it) }
+                }
+                if (rec.sizeBytes > 0) { append(" · "); append(formatBytes(rec.sizeBytes)) }
+            },
             fontSize = 12.sp, color = EnktelTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         if (rec.status == "RECORDING") {
@@ -388,7 +435,16 @@ private fun RecordingFacts(rec: Recording, modifier: Modifier = Modifier) {
             val now = System.currentTimeMillis()
             if (rec.endMs > rec.startMs) {
                 val pct = ((now - rec.startMs).toFloat() / (rec.endMs - rec.startMs)).coerceIn(0f, 1f)
-                ProgressBarThin(pct, Modifier.width(160.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ProgressBarThin(pct, Modifier.width(160.dp))
+                    // How much of the scheduled window is still to run, so a
+                    // recording in progress says when it will finish, not just
+                    // that it is going. Shares the guide's wording via NowPlaying.
+                    tv.enktel.app.data.epg.NowPlaying.remaining(rec.endMs, now)?.let { left ->
+                        Spacer(Modifier.width(10.dp))
+                        Text(left, fontSize = 11.sp, color = EnktelTextDim)
+                    }
+                }
             } else {
                 Text("Recording · no end time set", fontSize = 11.sp, color = EnktelTextDim)
             }

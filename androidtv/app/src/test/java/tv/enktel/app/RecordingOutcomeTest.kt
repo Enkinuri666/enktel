@@ -131,6 +131,27 @@ class RecordingOutcomeTest {
         assertEquals("Starts in 6 days", RecordingOutcome.startsIn(6 * 24 * 60 + 300))
     }
 
+    // ---- how long a finished recording runs ----
+
+    @Test
+    fun `a finished recording's length reads the way a row wants it`() {
+        val start = now
+        assertEquals("48 min", RecordingOutcome.lengthLabel(start, start + 48 * 60_000))
+        assertEquals("1h", RecordingOutcome.lengthLabel(start, start + 60 * 60_000))
+        assertEquals("1h 05m", RecordingOutcome.lengthLabel(start, start + 65 * 60_000))
+        assertEquals("2h 30m", RecordingOutcome.lengthLabel(start, start + 150 * 60_000))
+    }
+
+    @Test
+    fun `a recording with no usable length shows none`() {
+        // 'record now' leaves endMs at 0 until it settles; an inverted or
+        // sub-minute span has no figure worth printing.
+        assertEquals(null, RecordingOutcome.lengthLabel(now, 0))
+        assertEquals(null, RecordingOutcome.lengthLabel(now, now))
+        assertEquals(null, RecordingOutcome.lengthLabel(now, now - 60_000))
+        assertEquals(null, RecordingOutcome.lengthLabel(now, now + 30_000))
+    }
+
     // ---- a start Android refused ----
 
     @Test

@@ -761,6 +761,19 @@ private fun ProgramDialog(
                 },
                 color = EnktelTextDim, fontSize = 12.sp,
             )
+            // For what's on now, how far through it is and how long is left —
+            // the one thing the dialog couldn't say, and the thing that decides
+            // whether "Watch live" means catching the start or the last ten
+            // minutes. Same arithmetic and wording the channel grid uses.
+            if (isNow) {
+                tv.enktel.app.ui.components.ProgressBarThin(
+                    tv.enktel.app.data.epg.NowPlaying.progress(prog.startMs, prog.endMs, now),
+                    Modifier.fillMaxWidth(),
+                )
+                tv.enktel.app.data.epg.NowPlaying.remaining(prog.endMs, now)?.let { left ->
+                    Text(left, color = EnktelTextDim, fontSize = 11.sp)
+                }
+            }
             if (prog.desc.isNotBlank()) {
                 Text(prog.desc, color = Color.White.copy(0.85f), fontSize = 13.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
             }

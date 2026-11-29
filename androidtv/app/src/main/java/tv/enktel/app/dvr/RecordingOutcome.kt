@@ -74,6 +74,28 @@ object RecordingOutcome {
         else -> "Starts in ${minutes / (24 * 60)} days"
     }
 
+    /**
+     * How long a finished recording runs for, as a row would print it — "48
+     * min", "1h 05m" — or null when there is no length to show.
+     *
+     * [settle] stamps `endMs` with the moment a recording ended (a "record now"
+     * stores 0 until then), so for a completed row `endMs - startMs` is its real
+     * length. Null when the end is missing or not after the start: a row with no
+     * length should drop the figure, not print "0 min" next to its size.
+     */
+    fun lengthLabel(startMs: Long, endMs: Long): String? {
+        if (endMs <= startMs) return null
+        val minutes = (endMs - startMs) / 60_000L
+        if (minutes <= 0L) return null
+        return if (minutes < 60) {
+            "$minutes min"
+        } else {
+            val h = minutes / 60
+            val m = minutes % 60
+            if (m == 0L) "${h}h" else "${h}h ${m.toString().padStart(2, '0')}m"
+        }
+    }
+
     enum class Refused { RETRY, GIVE_UP }
 
     /**
