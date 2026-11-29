@@ -470,6 +470,28 @@ fun SeriesDetailsScreen(graph: AppGraph, nav: NavHostController, key: String) {
     val seasons = details?.seasons ?: emptyMap()
     if (season == -1 && seasons.isNotEmpty()) season = seasons.keys.first()
 
+    // Where the viewer has got to, episode by episode. Read once and keyed on
+    // the episode id, so the rows can show a resume bar / watched tick and a
+    // single "Continue" button can jump to the right episode. Re-read whenever
+    // we return to this screen (resumeTick), so finishing an episode and
+    // backing out updates the marks without reopening the series.
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val epMarks by produceState(emptyMap<Long, tv.enktel.app.data.repo.EpisodeProgress.Mark>(), p.id, s.key, resumeTick) {
+        value = graph.content.episodeProgress(p.id).associate { wp ->
+            wp.refId to tv.enktel.app.data.repo.EpisodeProgress.mark(wp.positionMs, wp.durationMs)
+        }
+    }
+    // Refresh the marks when this screen comes back to the foreground (e.g. after
+    // playing an episode), by observing the nav lifecycle.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
     // Other series on this line that resemble this one. The catalogue itself,
     // not a recommendation service — a rail of titles the playlist does not
     // carry would be an advert for somebody else's library.
@@ -518,6 +540,35 @@ fun SeriesDetailsScreen(graph: AppGraph, nav: NavHostController, key: String) {
             .padding(horizontal = hPad, vertical = 20.dp)
             .padding(top = backBand),
     ) {
+        // Playing an episode, in one place: the per-row tap, the "Continue"
+        // button and anywhere else all open the player the same way, seeding
+        // the first roll-over so autoplay has somewhere to go without a network
+        // round-trip. See the per-episode comment below for why only the first
+        // hop is seeded.
+        val playEpisode = fun(ep: tv.enktel.app.data.repo.EpisodeInfo) {
+            val epUrl = XtreamClient.episodeUrl(p, ep.id, ep.ext)
+            val pk = "${p.id}:episode:${ep.id}"
+            val next = tv.enktel.app.data.repo.NextEpisode.after(seasons, ep.id)
+            val nextRoute = next?.let {
+                vodPlayerRoute(
+                    XtreamClient.episodeUrl(p, it.id, it.ext),
+                    tv.enktel.app.data.repo.NextEpisode.title(s.name, it),
+                    "${p.id}:episode:${it.id}",
+                    poster = s.poster,
+                    seriesId = s.seriesId,
+                    episodeId = it.id,
+                    seriesName = s.name,
+                )
+            }.orEmpty()
+            val nextLabel = next?.let { tv.enktel.app.data.repo.NextEpisode.label(it) }.orEmpty()
+            nav.navigate(
+                vodPlayerRoute(
+                    epUrl, tv.enktel.app.data.repo.NextEpisode.title(s.name, ep), pk,
+                    nextRoute = nextRoute, nextLabel = nextLabel, poster = s.poster,
+                    seriesId = s.seriesId, episodeId = ep.id, seriesName = s.name,
+                ),
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(posterW).height(posterH).clip(RoundedCornerShape(16.dp)).background(EnktelSurfaceHigh)) {
                 if (s.poster.isNotBlank()) {
@@ -581,6 +632,25 @@ fun SeriesDetailsScreen(graph: AppGraph, nav: NavHostController, key: String) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // One button that picks up the series where the viewer left
+                    // it — resuming a part-watched episode, or starting the one
+                    // after the last they finished. The per-episode list below
+                    // still lets them jump anywhere; this is the "just keep
+                    // going" control a series page was missing. Only shown once
+                    // the episodes are in (so it can resolve a real episode) and
+                    // only when there is a sensible one to play — a brand-new
+                    // series falls through to the episode list's own first row.
+                    if (details != null) {
+                        val resumeEp = tv.enktel.app.data.repo.EpisodeProgress.nextToWatch(seasons, epMarks)
+                        if (resumeEp != null) {
+                            FocusButton(
+                                tv.enktel.app.data.repo.EpisodeProgress.label(resumeEp, epMarks[resumeEp.id]),
+                                icon = Icons.Rounded.PlayArrow,
+                                kind = ButtonKind.Primary,
+                                onClick = { playEpisode(resumeEp) },
+                            )
+                        }
+                    }
                     seriesTrailer?.let { key ->
                         FocusButton("🎬 Trailer", onClick = {
                             nav.navigate(
@@ -658,53 +728,86 @@ fun SeriesDetailsScreen(graph: AppGraph, nav: NavHostController, key: String) {
         Spacer(Modifier.height(14.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(seasons[season].orEmpty(), key = { it.id }) { ep ->
-                val playEpisode = {
-                    val url = XtreamClient.episodeUrl(p, ep.id, ep.ext)
-                    val pk = "${p.id}:episode:${ep.id}"
-                    // Seed the first roll-over while we still have the season
-                    // map, so it needs no network. Every hop after that the
-                    // player resolves for itself from the series id below —
-                    // a route cannot usefully nest another route twice.
-                    val next = tv.enktel.app.data.repo.NextEpisode.after(seasons, ep.id)
-                    val nextRoute = next?.let {
-                        vodPlayerRoute(
-                            XtreamClient.episodeUrl(p, it.id, it.ext),
-                            tv.enktel.app.data.repo.NextEpisode.title(s.name, it),
-                            "${p.id}:episode:${it.id}",
-                            poster = s.poster,
-                            seriesId = s.seriesId,
-                            episodeId = it.id,
-                            seriesName = s.name,
-                        )
-                    }.orEmpty()
-                    val nextLabel = next?.let {
-                        tv.enktel.app.data.repo.NextEpisode.label(it)
-                    }.orEmpty()
-                    nav.navigate(
-                        vodPlayerRoute(
-                            url, tv.enktel.app.data.repo.NextEpisode.title(s.name, ep), pk,
-                            nextRoute = nextRoute, nextLabel = nextLabel, poster = s.poster,
-                            seriesId = s.seriesId, episodeId = ep.id, seriesName = s.name,
-                        ),
-                    )
-                }
+                val mark = epMarks[ep.id]
+                val onPlay = { playEpisode(ep) }
                 androidx.tv.material3.Surface(
-                    onClick = playEpisode,
-                    modifier = Modifier.fillMaxWidth().tapClick(playEpisode),
+                    onClick = onPlay,
+                    modifier = Modifier.fillMaxWidth().tapClick(onPlay),
                     colors = tv.enktel.app.ui.components.RowFocus.colors(),
                     border = tv.enktel.app.ui.components.RowFocus.border(RoundedCornerShape(12.dp)),
                     scale = tv.enktel.app.ui.components.RowFocus.scale(),
                     shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
                 ) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "E${ep.episode}",
-                            color = tv.enktel.app.ui.theme.EnktelBlue, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                            modifier = Modifier.width(48.dp),
-                        )
+                        // The episode's own still, when the panel carried one.
+                        // A 16:9 thumbnail makes a long season scannable by sight
+                        // the way the E-number alone never did; it falls back to
+                        // the number tile when there is no image, so M3U lines
+                        // that carry no stills look exactly as before.
+                        if (ep.poster.isNotBlank()) {
+                            Box(
+                                Modifier.width(72.dp).height(40.dp)
+                                    .clip(RoundedCornerShape(4.dp)).background(EnktelSurfaceHigh),
+                            ) {
+                                AsyncImage(
+                                    model = ep.poster, contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                // A finished episode is dimmed under a tick, in
+                                // place over its still, so a read-through season
+                                // shows at a glance what is left.
+                                if (mark?.finished == true) {
+                                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                "E${ep.episode}",
+                                color = tv.enktel.app.ui.theme.EnktelBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                                modifier = Modifier.width(34.dp),
+                            )
+                        } else {
+                            Text(
+                                "E${ep.episode}",
+                                color = tv.enktel.app.ui.theme.EnktelBlue, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                                modifier = Modifier.width(48.dp),
+                            )
+                        }
                         Column(Modifier.weight(1f)) {
-                            Text(ep.title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (ep.plot.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (mark?.finished == true) {
+                                    Text(
+                                        "✓ ",
+                                        color = tv.enktel.app.ui.theme.EnktelBlue,
+                                        fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                Text(
+                                    ep.title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = if (mark?.finished == true) EnktelTextDim
+                                        else tv.enktel.app.ui.theme.EnktelTextOnArt,
+                                )
+                            }
+                            // A thin resume bar for a part-watched episode — the
+                            // same cue the Continue Watching rail uses, so "where
+                            // was I in this season" reads off the list directly.
+                            val pct = mark?.takeIf { it.inProgress }?.percent
+                            if (pct != null) {
+                                Spacer(Modifier.height(5.dp))
+                                Box(
+                                    Modifier.fillMaxWidth().height(3.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(tv.enktel.app.ui.theme.EnktelTextOnArt.copy(alpha = 0.18f)),
+                                ) {
+                                    Box(
+                                        Modifier.fillMaxWidth(pct / 100f).height(3.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(tv.enktel.app.ui.theme.EnktelBlue),
+                                    )
+                                }
+                                Spacer(Modifier.height(4.dp))
+                            } else if (ep.plot.isNotBlank()) {
                                 Text(ep.plot, fontSize = 11.sp, color = EnktelTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }

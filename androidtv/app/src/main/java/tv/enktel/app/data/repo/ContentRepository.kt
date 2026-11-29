@@ -372,6 +372,8 @@ class ContentRepository(
 
     suspend fun saveProgress(p: WatchProgress) = user.saveProgress(p)
     suspend fun progress(key: String) = user.progress(key)
+    /** Every episode resume point for a profile; see UserDao.episodeProgress. */
+    suspend fun episodeProgress(profileId: Long) = user.episodeProgress(profileId)
     suspend fun clearProgress(key: String) = user.clearProgress(key)
     /** See UserDao.backfillProgressArtwork. Cheap, idempotent, safe to re-run. */
     suspend fun backfillProgressArtwork(profileId: Long) = user.backfillProgressArtwork(profileId)
