@@ -224,6 +224,27 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
     val shape = tv.enktel.app.ui.components.rememberScreenShape()
     val hPad = shape.padH
 
+    // Pull-to-refresh (phone only; a D-pad can't over-scroll). Re-pulls the
+    // lineup and guide and re-checks reachability, the "my channels look stale"
+    // gesture every phone user reaches for.
+    var refreshing by remember(p.id) { mutableStateOf(false) }
+    val onRefresh = {
+        if (!refreshing) {
+            refreshing = true
+            scope.launch {
+                try {
+                    graph.content.refreshAll(p)
+                    runCatching { graph.epg.refresh(graph.playlists.byId(p.id) ?: p) }
+                    runCatching { ChannelStatus.watch(graph, p, channels.take(ChannelStatus.MAX_WATCHED)) }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Exception) { /* best-effort; the grid is a Flow and redraws */ }
+                refreshing = false
+            }
+        }
+        Unit
+    }
+
     Column(Modifier.fillMaxSize().padding(top = shape.padV)) {
         Row(
             Modifier.padding(horizontal = hPad),
@@ -333,6 +354,12 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
                 .joinToString("\u0001"),
             itemCount = channels.size,
         )
+        tv.enktel.app.ui.components.PullRefreshBox(
+            refreshing = refreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
+            enabled = isMobile,
+        ) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(if (isMobile) 116.dp else 168.dp),
             state = pos.state,
@@ -371,6 +398,7 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
                     },
                 )
             }
+        }
         }
     }
 }
