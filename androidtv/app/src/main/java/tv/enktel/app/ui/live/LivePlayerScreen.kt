@@ -15,6 +15,8 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Replay5
 import androidx.compose.material.icons.rounded.Sensors
@@ -246,6 +248,11 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
     var showChannels by remember { mutableStateOf(false) }
     var showQuickMenu by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
+    // Controls lock: a one-tap "my pocket keeps changing the channel" guard. An
+    // overlay swallows every touch and the key handler ignores the remote, so
+    // nothing but the unlock button does anything until it is cleared.
+    var locked by remember { mutableStateOf(false) }
+    var showUnlock by remember { mutableStateOf(false) }
     var trackMenu by remember { mutableStateOf("") } // "" | audio | subs
     var aspect by remember { mutableStateOf(AspectMode.FIT) }
     // Remember the Fit/Stretch/Zoom choice across channels and sessions, instead
@@ -610,6 +617,9 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
     var dragStartVolume by remember { mutableFloatStateOf(0f) }
     var dragStartBrightness by remember { mutableFloatStateOf(0.5f) }
     var accumulatedFraction by remember { mutableFloatStateOf(0f) }
+    // While locked, a touch or a key press flashes the unlock button for a few
+    // seconds and then hides it again, so the screen stays clean.
+    LaunchedEffect(showUnlock) { if (showUnlock) { delay(2500); showUnlock = false } }
 
     Box(
         Modifier
@@ -655,6 +665,8 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
             }
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown || anyOverlay) return@onPreviewKeyEvent false
+                // Locked: swallow the remote and just flash the unlock button.
+                if (locked) { showUnlock = true; return@onPreviewKeyEvent true }
                 when (ev.key.nativeKeyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_CHANNEL_UP -> { zap(1); true }
                     AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_CHANNEL_DOWN -> { zap(-1); true }
@@ -1110,6 +1122,7 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
                     showQuickMenu = false
                     nav.navigate("multi?left=${current?.key.orEmpty()}&right=")
                 },
+                onLock = { showQuickMenu = false; locked = true; showUnlock = true },
                 onClose = { showQuickMenu = false },
             )
         }
@@ -1145,6 +1158,64 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
                 },
                 onClose = { trackMenu = "" },
             )
+        }
+
+        // Controls lock sits above everything and captures every touch, so no
+        // underlying gesture fires; a tap reveals the unlock button.
+        if (locked) {
+            LockOverlay(
+                showUnlock = showUnlock,
+                onReveal = { showUnlock = true },
+                onUnlock = { locked = false; showUnlock = false },
+            )
+        }
+    }
+}
+
+/**
+ * Full-screen touch guard for the controls lock. It consumes taps so nothing
+ * beneath it reacts; the first tap flashes an unlock button, a tap on that
+ * clears the lock.
+ */
+@Composable
+private fun LockOverlay(
+    showUnlock: Boolean,
+    onReveal: () -> Unit,
+    onUnlock: () -> Unit,
+) {
+    androidx.compose.foundation.layout.Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { onReveal() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showUnlock,
+            enter = androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.fadeOut(),
+        ) {
+            androidx.compose.foundation.layout.Row(
+                Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .pointerInput(Unit) { detectTapGestures { onUnlock() } }
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                androidx.tv.material3.Icon(
+                    androidx.compose.material.icons.Icons.Rounded.LockOpen,
+                    contentDescription = "Unlock controls",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+                androidx.tv.material3.Text(
+                    "Tap to unlock",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }
@@ -1672,6 +1743,7 @@ private fun QuickMenu(
     onSettings: () -> Unit,
     onPip: () -> Unit,
     onMultiView: () -> Unit,
+    onLock: () -> Unit,
     onClose: () -> Unit,
 ) {
     val sleepLabel = if (sleepUntil <= 0) "Sleep timer: off"
@@ -1721,6 +1793,7 @@ private fun QuickMenu(
                 ),
             )
             add(QuickAction(Icons.Rounded.Insights, "Stats", onStats, active = showStats))
+            add(QuickAction(Icons.Rounded.Lock, "Lock", onLock))
             // There was no way out of the player to Settings at all — not from
             // the strip, not from the drawer. On a Firestick, where Back exits
             // playback, that made every player-adjacent setting unreachable
@@ -1789,6 +1862,7 @@ private fun QuickMenu(
             FocusButton("Picture-in-picture", icon = Icons.Rounded.PictureInPictureAlt, onClick = onPip, modifier = row)
             FocusButton("Multi-view", icon = Icons.Rounded.GridView, onClick = onMultiView, modifier = row)
             FocusButton("TV Guide", icon = Icons.Rounded.CalendarMonth, onClick = onGuide, modifier = row)
+            FocusButton("Lock screen", icon = Icons.Rounded.Lock, onClick = onLock, modifier = row)
             FocusButton("Settings", icon = Icons.Rounded.Settings, onClick = onSettings, modifier = row)
             FocusButton(
                 "Close", icon = Icons.Rounded.Close,
