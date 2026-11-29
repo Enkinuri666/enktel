@@ -131,6 +131,13 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
     // nine sections you didn't want. Rendering one category keeps the tree small
     // and turns navigation into a choice rather than a hunt.
     var category by remember { mutableStateOf(CATEGORIES.first()) }
+    // "Find a setting" — jumps to the tab a term lives behind, so nobody has to
+    // guess whether the buffer slider is under Playback or Network. Only the tab
+    // selection moves; the content below is unchanged.
+    var settingsQuery by remember { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(settingsQuery) {
+        settingsCategoryFor(settingsQuery)?.let { if (it != category) category = it }
+    }
     // Read by both Parental controls and Kids mode, so it lives above the
     // category split rather than inside whichever section comes first.
     val pinHash by graph.settings.parentalPinHash.collectAsStateWithLifecycle(initialValue = "")
@@ -220,6 +227,13 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
             color = EnktelTextDim, fontSize = 13.sp, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
+
+        // Find-a-setting: type what it does, jump to the tab it lives behind.
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().widthIn(max = 420.dp)) {
+            tv.enktel.app.ui.components.TvTextField(
+                settingsQuery, { settingsQuery = it }, "Find a setting…",
+            )
+        }
 
         // Sections down the side, not along the top.
         //
@@ -1932,21 +1946,41 @@ internal data class SettingsCategory(
     val name: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val blurb: String,
+    /**
+     * Extra search terms for [settingsCategoryFor]. A viewer hunting for a
+     * setting knows what it does ("subtitle colour", "wifi only"), not which of
+     * eight tabs it lives behind — the blurb alone is too terse to match on.
+     */
+    val keywords: String = "",
 )
 
 internal val SETTINGS_CATEGORIES = listOf(
-    SettingsCategory("Accounts", Icons.Rounded.AccountCircle, "Portal, status, expiry, devices"),
-    SettingsCategory("Playlists", Icons.AutoMirrored.Rounded.PlaylistPlay, "Accounts, sources, catalogue sync"),
-    SettingsCategory("Playback", Icons.Rounded.PlayCircle, "Buffering, decoder, subtitles, audio"),
-    SettingsCategory("Recording", Icons.Rounded.FiberManualRecord, "DVR, storage, padding, downloads"),
-    SettingsCategory("Sports & Voice", Icons.Rounded.SportsSoccer, "Scores, teams, Match Center, Enki"),
-    SettingsCategory("Parental", Icons.Rounded.Lock, "PIN, kids mode, locked categories"),
-    SettingsCategory("Network", Icons.Rounded.Language, "Guide offset, user agent, gateways"),
-    SettingsCategory("Appearance", Icons.Rounded.Palette, "Theme, text size, startup"),
-    SettingsCategory("About", Icons.Rounded.Info, "Version, diagnostics, support"),
+    SettingsCategory("Accounts", Icons.Rounded.AccountCircle, "Portal, status, expiry, devices", "login logout connection subscription check"),
+    SettingsCategory("Playlists", Icons.AutoMirrored.Rounded.PlaylistPlay, "Accounts, sources, catalogue sync", "m3u xtream url import refresh tmdb enrich metadata epg guide source trailer"),
+    SettingsCategory("Playback", Icons.Rounded.PlayCircle, "Buffering, decoder, subtitles, audio", "buffer decoder hardware subtitle caption audio track aspect ratio zoom stretch sleep timer dialogue boost loudness tunneling pip picture in picture format hls mpeg-ts stream"),
+    SettingsCategory("Recording", Icons.Rounded.FiberManualRecord, "DVR, storage, padding, downloads", "dvr record download folder storage padding prefix suffix wifi only"),
+    SettingsCategory("Sports & Voice", Icons.Rounded.SportsSoccer, "Scores, teams, Match Center, Enki", "scores livescore thesportsdb teams follow match centre voice wake word assistant discord companion"),
+    SettingsCategory("Parental", Icons.Rounded.Lock, "PIN, kids mode, locked categories", "pin lock kids mode child adult hide category password"),
+    SettingsCategory("Network", Icons.Rounded.Language, "Guide offset, user agent, gateways", "epg offset user agent proxy relay gateway real-debrid vpn host backup"),
+    SettingsCategory("Appearance", Icons.Rounded.Palette, "Theme, text size, startup", "theme dark light colour text size scale opacity startup boot ui sounds language simple menu"),
+    SettingsCategory("About", Icons.Rounded.Info, "Version, diagnostics, support", "version update diagnostics panel doctor speed test system monitor support"),
 )
 
 internal val CATEGORIES = SETTINGS_CATEGORIES.map { it.name }
+
+/**
+ * The category whose name, blurb or keywords best matches [query], or null when
+ * nothing does. Pure, so the matching is unit-testable.
+ */
+internal fun settingsCategoryFor(query: String): String? {
+    val q = query.trim().lowercase()
+    if (q.length < 2) return null
+    return SETTINGS_CATEGORIES.firstOrNull { c ->
+        c.name.lowercase().contains(q) ||
+            c.blurb.lowercase().contains(q) ||
+            c.keywords.lowercase().split(' ').any { it.startsWith(q) || q.startsWith(it) && it.length >= 3 }
+    }?.name
+}
 
 
 /**

@@ -178,6 +178,20 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
     var refreshTick by remember { mutableIntStateOf(0) }
     /** True while the refresh control is pulling the guide, so it can't be pressed twice. */
     var refreshing by remember { mutableStateOf(false) }
+    // Pull-to-refresh (phone only — see PullRefreshBox): the same guide refresh
+    // and rescan the Refresh control runs, driven by the gesture people reach
+    // for on a phone.
+    val onPullRefresh = {
+        if (!refreshing) {
+            scope.launch {
+                refreshing = true
+                try { graph.epg.refresh(p) } catch (_: Throwable) { /* rescan anyway */ }
+                refreshing = false
+                refreshTick++
+            }
+        }
+        Unit
+    }
     var teamFilterOn by rememberSaveable { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     val scoresEnabled by graph.settings.scoresEnabled.collectAsStateWithLifecycle(initialValue = false)
@@ -453,6 +467,12 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
         itemCount = contentCount,
     )
 
+    tv.enktel.app.ui.components.PullRefreshBox(
+        refreshing = refreshing,
+        onRefresh = onPullRefresh,
+        modifier = Modifier.fillMaxSize(),
+        enabled = isMobile,
+    ) {
     LazyColumn(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(listOf(EnktelSurface.copy(0.4f), EnktelSurface.copy(0.0f)))
@@ -997,6 +1017,7 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
                 )
             }
         }
+    }
     }
 }
 
