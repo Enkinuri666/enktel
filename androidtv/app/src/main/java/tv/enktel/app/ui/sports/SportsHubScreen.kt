@@ -300,6 +300,16 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
     // fifteen-thousand-row table that often is a cost for nothing.
     val channelsFlow = remember(p.id) { graph.content.channels(p.id) }
     val allChannelsForMatch by channelsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    // Matching team names to channel names used to be `channels.firstOrNull {
+    // mentions(...) }` run per card, per tile and per tap — a full scan of a
+    // lineup that can be fifteen thousand lines long, on the main thread, as
+    // the rails scroll. That is what made the hub hitch and lag the remote.
+    // Build the index once per lineup change; every lookup below goes through
+    // it and touches only the handful of channels that share a word with the
+    // team. See ChannelMatchIndex.
+    val channelMatchIndex = remember(allChannelsForMatch) {
+        tv.enktel.app.data.repo.ChannelMatchIndex.build(allChannelsForMatch) { it.name }
+    }
 
     val isMobile = tv.enktel.app.BuildConfig.FLAVOR == "mobile"
     val padHoriz = tv.enktel.app.ui.components.rememberScreenShape().padH
@@ -776,10 +786,8 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     items(scoreRail, key = ::scoreKey) { s ->
-                        val matched = remember(s.home, s.away, allChannelsForMatch) {
-                            allChannelsForMatch.firstOrNull { ch ->
-                                FixtureTeams.mentions(ch.name, s.home) || FixtureTeams.mentions(ch.name, s.away)
-                            }
+                        val matched = remember(s.home, s.away, channelMatchIndex) {
+                            channelMatchIndex.firstMentioningAny(s.home, s.away)
                         }
                         ScoreboardCard(
                             score = s,
@@ -803,10 +811,9 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
                                 // channel table on every press and test for a bare
                                 // substring, so following Roma tuned to a Romanian
                                 // channel and a 15,000-row query ran for a tap.
-                                val matchChannel = allChannelsForMatch.firstOrNull { ch ->
-                                    FixtureTeams.mentions(ch.name, s.home) ||
-                                        FixtureTeams.mentions(ch.name, s.away)
-                                }
+                                // Now through the prebuilt word index, so the tap
+                                // touches a handful of channels, not all of them.
+                                val matchChannel = channelMatchIndex.firstMentioningAny(s.home, s.away)
                                 if (matchChannel != null) {
                                     toaster.info("Tuning to ${matchChannel.name}")
                                     nav.navigate("live?ch=${matchChannel.key}")
@@ -822,11 +829,9 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
         // v1.89 Multi-View Live Grid: the channels matched to live matches,
         // four at once. Falls back to the lineup when fewer are matched.
         item(key = "multiGrid") {
-            val gridKeys = remember(scoreRail, allChannelsForMatch) {
+            val gridKeys = remember(scoreRail, channelMatchIndex) {
                 scoreRail.mapNotNull { sc ->
-                    allChannelsForMatch.firstOrNull { ch ->
-                        FixtureTeams.mentions(ch.name, sc.home) || FixtureTeams.mentions(ch.name, sc.away)
-                    }?.key
+                    channelMatchIndex.firstMentioningAny(sc.home, sc.away)?.key
                 }.distinct().take(4)
             }
             Column(Modifier.padding(horizontal = padHoriz, vertical = 8.dp)) {
