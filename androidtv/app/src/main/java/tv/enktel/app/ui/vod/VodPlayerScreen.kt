@@ -1116,8 +1116,8 @@ fun VodPlayerScreen(
                     item { FocusButton("Subs", onClick = { trackMenu = "subs" }) }
                     if (!isLive) {
                         item {
-                            FocusButton("Speed ${speed}x", onClick = {
-                                speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 1f }
+                            FocusButton("Speed ${tv.enktel.app.player.PlaybackSpeeds.label(speed)}", onClick = {
+                                speed = tv.enktel.app.player.PlaybackSpeeds.next(speed)
                                 engine.player.setPlaybackSpeed(speed)
                                 controlsTick++
                             })

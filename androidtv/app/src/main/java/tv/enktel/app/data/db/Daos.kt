@@ -453,6 +453,16 @@ interface UserDao {
      */
     @Query("SELECT * FROM progress WHERE profileId = :profileId ORDER BY updatedAt DESC LIMIT :n")
     fun watchHistory(profileId: Long, n: Int): Flow<List<WatchProgress>>
+
+    /**
+     * Every episode resume point for a profile, for the series page to mark its
+     * rows with. Read once when the page opens rather than one query per
+     * episode — a season of twenty rows would otherwise fan out to twenty
+     * point reads, and the page keys the results by [WatchProgress.refId] (the
+     * episode id) itself.
+     */
+    @Query("SELECT * FROM progress WHERE profileId = :profileId AND kind = 'episode'")
+    suspend fun episodeProgress(profileId: Long): List<WatchProgress>
     @Query("DELETE FROM progress WHERE key = :key") suspend fun clearProgress(key: String)
 }
 
