@@ -601,6 +601,20 @@ interface RecordingDao {
      *  recording that stopped when the app did. */
     @Query("SELECT * FROM recordings WHERE status = 'RECORDING'")
     suspend fun inFlight(): List<Recording>
+
+    /**
+     * Drop every failed or cancelled row at once — the "Clear all" the DVR
+     * screen offers on that section. Only these two terminal states: a
+     * scheduled, recording or completed row is never swept up by it.
+     *
+     * A failed or cancelled recording can still have left a small partial file
+     * on disk, so the screen deletes those files first and then calls this —
+     * this only removes the rows.
+     *
+     * @return rows removed.
+     */
+    @Query("DELETE FROM recordings WHERE status IN ('FAILED', 'CANCELLED')")
+    suspend fun clearInactive(): Int
 }
 
 @Dao
