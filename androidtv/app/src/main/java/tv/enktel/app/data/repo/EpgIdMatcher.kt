@@ -76,11 +76,15 @@ object EpgIdMatcher {
             }
             var channelTokens: Set<String> = emptySet()
             for (alias in aliases) {
+                // Not Map.putIfAbsent: that is API 24 and the app ships to 23.
+                // `if (key !in map) map[key] = …` is the same "first spelling of
+                // a channel wins" rule, on every supported device.
                 val exact = exactKey(alias)
-                if (exact.isNotEmpty()) byExact.putIfAbsent(exact, ch.id)
+                if (exact.isNotEmpty() && exact !in byExact) byExact[exact] = ch.id
                 val toks = significantTokens(alias)
                 if (toks.isNotEmpty()) {
-                    byTokens.putIfAbsent(tokenKey(toks), ch.id)
+                    val tk = tokenKey(toks)
+                    if (tk !in byTokens) byTokens[tk] = ch.id
                     if (toks.size > channelTokens.size) channelTokens = toks
                 }
             }
