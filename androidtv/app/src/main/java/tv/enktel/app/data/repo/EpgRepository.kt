@@ -39,6 +39,16 @@ class EpgRepository(
      */
     private suspend fun offsetMin(): Int = settings?.epgOffsetMinNow() ?: 0
 
+    /**
+     * Community XMLTV guides to suggest for this line, its own country first.
+     * Read from the channels' tvg-id country codes; see EpgSources.
+     */
+    suspend fun epgSourceSuggestions(profileId: Long): List<tv.enktel.app.data.epg.EpgSources.Source> =
+        withContext(Dispatchers.IO) {
+            val ids = db.contentDao().channels(profileId).first().map { it.epgId }
+            tv.enktel.app.data.epg.EpgSources.suggestionsFor(ids)
+        }
+
     /** The XMLTV source for a profile, or null when it has none. */
     private fun xmltvUrlFor(p: Profile): String? = when {
         p.kind == "xtream" -> XtreamClient.xmltvUrl(p)
