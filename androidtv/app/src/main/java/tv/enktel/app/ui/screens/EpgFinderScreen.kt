@@ -180,6 +180,13 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
                                         runCatching { graph.epg.refresh(p) }
                                         tick++
                                     }
+                                    // Nothing changed because the gapped channels
+                                    // already point at the guide's own ids — the
+                                    // guide just has no programmes for them. The
+                                    // fix is a richer source, not another match.
+                                    res.alreadyCorrect > 0 -> toaster.info(
+                                        "Those channels already use this guide's ids — it just has no programmes for them. Add a richer Supplemental XMLTV URL below.",
+                                    )
                                     else -> toaster.info("No confident matches found for the gapped channels.")
                                 }
                             }
@@ -191,10 +198,17 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
             autoResult?.let { res ->
                 if (!res.noSource && res.directorySize > 0) {
                     Text(
-                        "Matched ${res.applied} of ${res.scannedMissing} gapped channel" +
-                            (if (res.scannedMissing == 1) "" else "s") +
-                            " against ${res.directorySize} guide channels." +
-                            (if (res.stillMissing.isNotEmpty()) " ${res.stillMissing.size} still need a manual id." else ""),
+                        buildString {
+                            append("Matched ${res.applied} of ${res.scannedMissing} gapped channel")
+                            append(if (res.scannedMissing == 1) "" else "s")
+                            append(" against ${res.directorySize} guide channels.")
+                            if (res.alreadyCorrect > 0) {
+                                append(" ${res.alreadyCorrect} already use this guide's ids but it has no programmes for them.")
+                            }
+                            if (res.stillMissing.isNotEmpty()) {
+                                append(" ${res.stillMissing.size} found no name match.")
+                            }
+                        },
                         color = EnktelTextDim, fontSize = 12.sp,
                     )
                 }

@@ -58,21 +58,37 @@ class EpgRepository(
         val scannedMissing: Int,
         val directorySize: Int,
         val stillMissing: List<String>,
+        /**
+         * Gapped channels whose confident name-match is the id they already
+         * carry — so there was nothing to change, and the reason they show no
+         * guide is that the guide itself has no programmes for them, not a wrong
+         * id. This is the signal to point the viewer at a richer XMLTV source
+         * rather than imply auto-match fell short.
+         */
+        val alreadyCorrect: Int = 0,
         val noSource: Boolean = false,
     )
 
     /**
-     * Find tvg-ids for channels that have none (or one the guide never mentions)
-     * and write the confident matches onto the saved channels.
+     * Find tvg-ids for channels that have no programme guide and write the
+     * confident matches onto the saved channels.
      *
-     * Fetches just the guide's `<channel>` directory — not its programmes — and
-     * matches each gapped channel by name. Only [EpgIdMatcher] EXACT/STRONG
-     * matches are applied; weaker guesses are returned in [AutoFillResult] for
-     * the screen to list rather than written blind. The caller refreshes the
+     * "Gapped" is the same thing the Finder's coverage list shows — a channel
+     * with no programmes in the next day — not merely one whose id the guide
+     * omits: a thin guide routinely *declares* a `<channel>` and carries no
+     * `<programme>` for it, and that channel needs help just as much as one with
+     * a blank id.
+     *
+     * Fetches just the guide's `<channel>` directory (not its programmes) and
+     * matches each gapped channel by name. A match is applied only when it is
+     * confident ([EpgIdMatcher] EXACT/STRONG) *and* actually changes the id —
+     * re-stamping a channel with the id it already has fixes nothing and only
+     * hides that the guide has no programmes for it. The caller refreshes the
      * guide afterwards so programmes land on the newly-assigned ids.
      */
     suspend fun autoFillEpgIds(p: Profile): AutoFillResult = withContext(Dispatchers.IO) {
-        val url = xmltvUrlFor(p) ?: return@withContext AutoFillResult(0, 0, 0, emptyList(), noSource = true)
+        val url = xmltvUrlFor(p)
+            ?: return@withContext AutoFillResult(0, 0, 0, emptyList(), noSource = true)
         val guide = http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("EPG returned HTTP ${resp.code}")
             XmltvParser.parseChannels(gunzipIfNeeded(resp.body.byteStream()))
@@ -80,29 +96,39 @@ class EpgRepository(
         if (guide.isEmpty()) return@withContext AutoFillResult(0, 0, 0, emptyList())
 
         val index = EpgIdMatcher.buildIndex(guide)
-        val dirIds = guide.mapTo(HashSet()) { it.id }
         val channels = db.contentDao().channels(p.id).first()
-        // Gapped = no id, or an id this guide does not publish (so it can never
-        // show programmes from it). A channel whose id the guide already carries
-        // is left alone, even if it happens to have no programme right now.
-        val missing = channels.filter { it.epgId.isBlank() || it.epgId !in dirIds }
+
+        // Which ids actually carry programmes right now — the same test the
+        // coverage card uses, so "gapped" here and "missing EPG" there agree.
+        val now = System.currentTimeMillis()
+        val to = now + TimeUnit.DAYS.toMillis(1)
+        val activeIds = channels.asSequence()
+            .mapNotNull { it.epgId.takeIf { s -> s.isNotBlank() } }.distinct().toList()
+        val covered: Set<String> = if (activeIds.isEmpty()) emptySet() else {
+            activeIds.chunked(400).flatMap { chunk ->
+                epg.windowMany(p.id, chunk, now, to).asSequence().map { it.epgId }.distinct().toList()
+            }.toSet()
+        }
+        val gapped = channels.filter { it.epgId.isBlank() || it.epgId !in covered }
 
         val updates = ArrayList<tv.enktel.app.data.db.Channel>()
         val stillMissing = ArrayList<String>()
-        for (ch in missing) {
+        var alreadyCorrect = 0
+        for (ch in gapped) {
             val m = EpgIdMatcher.match(ch.name, index)
-            if (m != null && m.confident) {
-                updates += ch.copy(epgId = m.epgId)
-            } else {
-                stillMissing += ch.name
+            when {
+                m == null || !m.confident -> stillMissing += ch.name
+                m.epgId == ch.epgId -> alreadyCorrect++
+                else -> updates += ch.copy(epgId = m.epgId)
             }
         }
         if (updates.isNotEmpty()) db.contentDao().upsertChannels(updates)
         AutoFillResult(
             applied = updates.size,
-            scannedMissing = missing.size,
+            scannedMissing = gapped.size,
             directorySize = guide.size,
             stillMissing = stillMissing.take(60),
+            alreadyCorrect = alreadyCorrect,
         )
     }
 
