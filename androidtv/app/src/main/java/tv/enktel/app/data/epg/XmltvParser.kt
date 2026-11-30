@@ -12,6 +12,71 @@ import java.util.Locale
  */
 object XmltvParser {
 
+    /** One `<channel>` from the guide: its id and the display-name(s) it goes by. */
+    data class GuideChannel(val id: String, val names: List<String>)
+
+    /**
+     * The guide's channel directory — every `<channel id="…">` and its
+     * `<display-name>`s — without reading the programmes.
+     *
+     * XMLTV always lists its channels before its programmes, so this stops at
+     * the first `<programme>`: the directory of a guide that carries a six-figure
+     * programme list sits in its first few kilobytes, and reading the rest to
+     * find nothing more would defeat the point of fetching it on demand.
+     *
+     * Used by the EPG Finder to match a line's channels to guide ids by name; it
+     * deliberately keeps every display-name a channel declares, because providers
+     * and playlists rarely spell a channel the same way and the extra aliases are
+     * what make a match land.
+     */
+    fun parseChannels(input: InputStream): List<GuideChannel> {
+        val parser = Xml.newPullParser()
+        parser.setInput(input, null)
+        val out = ArrayList<GuideChannel>()
+        var id = ""
+        val names = ArrayList<String>(4)
+        val buf = StringBuilder()
+        var inChannel = false
+        var tag = ""
+
+        var event = parser.eventType
+        loop@ while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    tag = parser.name
+                    when (tag) {
+                        "channel" -> {
+                            inChannel = true
+                            id = parser.getAttributeValue(null, "id").orEmpty().trim()
+                            names.clear()
+                        }
+                        // Channels come first in XMLTV; once programmes start
+                        // there are no more channels to find.
+                        "programme" -> break@loop
+                    }
+                }
+                XmlPullParser.TEXT -> if (inChannel && tag == "display-name") {
+                    buf.append(parser.text.orEmpty())
+                }
+                XmlPullParser.END_TAG -> {
+                    when (parser.name) {
+                        "display-name" -> if (inChannel) {
+                            if (buf.isNotBlank()) names += buf.toString().trim()
+                            buf.setLength(0)
+                        }
+                        "channel" -> {
+                            if (id.isNotEmpty()) out += GuideChannel(id, names.toList())
+                            inChannel = false
+                        }
+                    }
+                    tag = ""
+                }
+            }
+            event = parser.next()
+        }
+        return out
+    }
+
     suspend fun parse(
         input: InputStream,
         profileId: Long,

@@ -79,6 +79,8 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
 
     var tick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    var matching by remember { mutableStateOf(false) }
+    var autoResult by remember { mutableStateOf<EpgRepository.AutoFillResult?>(null) }
     val coverage by produceState<EpgRepository.Coverage?>(initialValue = null, tick, p.id) {
         value = try { graph.epg.coverage(p.id) } catch (_: Throwable) { null }
     }
@@ -149,6 +151,53 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
                     "Open Guide", icon = Icons.Rounded.Search,
                     onClick = { nav.navigate("guide") },
                 )
+            }
+            // Auto-match: fetch the guide's channel directory and give every
+            // gapped channel the tvg-id whose name matches it, writing the
+            // confident matches straight onto the saved playlist. Then refresh,
+            // so programmes land on the ids it just assigned.
+            FocusButton(
+                if (matching) "Matching channels…" else "Auto-match missing EPG",
+                icon = Icons.Rounded.Search,
+                onClick = {
+                    if (matching || busy) return@FocusButton
+                    matching = true
+                    scope.launch {
+                        runCatching { graph.epg.autoFillEpgIds(p) }
+                            .onSuccess { res ->
+                                autoResult = res
+                                when {
+                                    res.noSource -> toaster.error(
+                                        "No guide to match against — add a Supplemental XMLTV URL below first.",
+                                    )
+                                    res.directorySize == 0 -> toaster.error(
+                                        "That guide published no channel list to match against.",
+                                    )
+                                    res.applied > 0 -> {
+                                        toaster.success(
+                                            "Matched ${res.applied} channel${if (res.applied == 1) "" else "s"} — refreshing guide…",
+                                        )
+                                        runCatching { graph.epg.refresh(p) }
+                                        tick++
+                                    }
+                                    else -> toaster.info("No confident matches found for the gapped channels.")
+                                }
+                            }
+                            .onFailure { toaster.error("Auto-match failed: ${it.message ?: "unknown"}") }
+                        matching = false
+                    }
+                },
+            )
+            autoResult?.let { res ->
+                if (!res.noSource && res.directorySize > 0) {
+                    Text(
+                        "Matched ${res.applied} of ${res.scannedMissing} gapped channel" +
+                            (if (res.scannedMissing == 1) "" else "s") +
+                            " against ${res.directorySize} guide channels." +
+                            (if (res.stillMissing.isNotEmpty()) " ${res.stillMissing.size} still need a manual id." else ""),
+                        color = EnktelTextDim, fontSize = 12.sp,
+                    )
+                }
             }
         }
 
