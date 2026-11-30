@@ -39,12 +39,75 @@ class EpgRepository(
      */
     private suspend fun offsetMin(): Int = settings?.epgOffsetMinNow() ?: 0
 
-    suspend fun refresh(p: Profile): Int = withContext(Dispatchers.IO) {
-        val url = when {
-            p.kind == "xtream" -> XtreamClient.xmltvUrl(p)
-            p.epgUrl.isNotBlank() -> p.epgUrl
-            else -> return@withContext 0
+    /** The XMLTV source for a profile, or null when it has none. */
+    private fun xmltvUrlFor(p: Profile): String? = when {
+        p.kind == "xtream" -> XtreamClient.xmltvUrl(p)
+        p.epgUrl.isNotBlank() -> p.epgUrl
+        else -> null
+    }
+
+    /**
+     * What an auto-match run did, for the Finder to report.
+     *
+     * [noSource] separates "this line has no guide to match against" (an M3U with
+     * no supplemental URL) from "the guide had no channels / nothing matched",
+     * because the fix for the first is to add a URL and for the second is not.
+     */
+    data class AutoFillResult(
+        val applied: Int,
+        val scannedMissing: Int,
+        val directorySize: Int,
+        val stillMissing: List<String>,
+        val noSource: Boolean = false,
+    )
+
+    /**
+     * Find tvg-ids for channels that have none (or one the guide never mentions)
+     * and write the confident matches onto the saved channels.
+     *
+     * Fetches just the guide's `<channel>` directory — not its programmes — and
+     * matches each gapped channel by name. Only [EpgIdMatcher] EXACT/STRONG
+     * matches are applied; weaker guesses are returned in [AutoFillResult] for
+     * the screen to list rather than written blind. The caller refreshes the
+     * guide afterwards so programmes land on the newly-assigned ids.
+     */
+    suspend fun autoFillEpgIds(p: Profile): AutoFillResult = withContext(Dispatchers.IO) {
+        val url = xmltvUrlFor(p) ?: return@withContext AutoFillResult(0, 0, 0, emptyList(), noSource = true)
+        val guide = http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("EPG returned HTTP ${resp.code}")
+            XmltvParser.parseChannels(gunzipIfNeeded(resp.body.byteStream()))
         }
+        if (guide.isEmpty()) return@withContext AutoFillResult(0, 0, 0, emptyList())
+
+        val index = EpgIdMatcher.buildIndex(guide)
+        val dirIds = guide.mapTo(HashSet()) { it.id }
+        val channels = db.contentDao().channels(p.id).first()
+        // Gapped = no id, or an id this guide does not publish (so it can never
+        // show programmes from it). A channel whose id the guide already carries
+        // is left alone, even if it happens to have no programme right now.
+        val missing = channels.filter { it.epgId.isBlank() || it.epgId !in dirIds }
+
+        val updates = ArrayList<tv.enktel.app.data.db.Channel>()
+        val stillMissing = ArrayList<String>()
+        for (ch in missing) {
+            val m = EpgIdMatcher.match(ch.name, index)
+            if (m != null && m.confident) {
+                updates += ch.copy(epgId = m.epgId)
+            } else {
+                stillMissing += ch.name
+            }
+        }
+        if (updates.isNotEmpty()) db.contentDao().upsertChannels(updates)
+        AutoFillResult(
+            applied = updates.size,
+            scannedMissing = missing.size,
+            directorySize = guide.size,
+            stillMissing = stillMissing.take(60),
+        )
+    }
+
+    suspend fun refresh(p: Profile): Int = withContext(Dispatchers.IO) {
+        val url = xmltvUrlFor(p) ?: return@withContext 0
         val wanted = db.contentDao().channels(p.id).first()
             .mapNotNull { it.epgId.takeIf { id -> id.isNotBlank() } }
             .toHashSet()
