@@ -159,14 +159,31 @@ object FixtureTeams {
      * `arsenal fc` are the same request.
      */
     fun mentions(haystack: String, team: String): Boolean {
-        val all = words(team)
-        if (all.isEmpty()) return false
-        // Keep the suffix only when it is all the name has.
-        val want = all.filterTo(HashSet()) { it !in CLUB_SUFFIX }.ifEmpty { all }
+        val want = significantWords(team)
+        if (want.isEmpty()) return false
         val have = words(haystack)
         if (have.isEmpty()) return false
         return have.containsAll(want)
     }
+
+    /**
+     * The words a haystack has to contain for [mentions] to be true of [team]
+     * — the team's words, minus a club suffix unless that is all it is.
+     *
+     * Exposed so a matcher can preprocess many teams or channels once and test
+     * the subset relation itself, instead of calling [mentions] in a loop that
+     * re-tokenises both sides every time. Same rule, so an index built on it
+     * answers exactly as [mentions] would.
+     */
+    fun significantWords(team: String): Set<String> {
+        val all = words(team)
+        if (all.isEmpty()) return emptySet()
+        // Keep the suffix only when it is all the name has.
+        return all.filterTo(HashSet()) { it !in CLUB_SUFFIX }.ifEmpty { all }
+    }
+
+    /** The whole words of [text], lowercased — the tokenisation [mentions] matches on. */
+    fun wordsOf(text: String): Set<String> = words(text)
 
     /**
      * The whole words of a string, lowercased.
