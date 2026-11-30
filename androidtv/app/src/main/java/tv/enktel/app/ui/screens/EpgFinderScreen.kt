@@ -1,6 +1,8 @@
 package tv.enktel.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -87,6 +89,31 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
     // Local echo of profile.epgUrl so the field survives a recomposition
     // mid-typing. Primed from the stored value once per profile.
     var supplementalUrl by remember(p.id) { mutableStateOf(p.epgUrl) }
+
+    // Community XMLTV guides to offer, this line's own country first (read from
+    // its tvg-ids). Lets a thin-guide line fill its gaps in one tap instead of
+    // hunting for a URL. See EpgSources.
+    val suggestions by produceState(
+        emptyList<tv.enktel.app.data.epg.EpgSources.Source>(), p.id,
+    ) {
+        value = runCatching { graph.epg.epgSourceSuggestions(p.id) }.getOrDefault(emptyList())
+    }
+    // One tap: adopt a suggested guide as this profile's supplemental source and
+    // pull it straight away, so programmes appear without a second trip to Save +
+    // Refresh. Shares `busy` with Refresh so neither can run over the other.
+    fun useSource(src: tv.enktel.app.data.epg.EpgSources.Source) {
+        if (busy) return
+        supplementalUrl = src.url
+        busy = true
+        scope.launch {
+            runCatching {
+                graph.db.profileDao().update(p.copy(epgUrl = src.url))
+                graph.epg.refresh(p)
+            }.onSuccess { tick++; toaster.success("Using the ${src.label} guide — fetching programmes…") }
+                .onFailure { toaster.error("Couldn't load that guide: ${it.message ?: "unknown"}") }
+            busy = false
+        }
+    }
 
     Column(
         Modifier.fillMaxSize()
@@ -237,6 +264,27 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
                 supplementalUrl, { supplementalUrl = it }, "https://.../guide.xml.gz",
                 Modifier.widthIn(max = 560.dp).fillMaxWidth(),
             )
+            // One-tap community guides, this line's country first. Tapping one
+            // adopts it and fetches straight away.
+            if (suggestions.isNotEmpty()) {
+                Text(
+                    "Or pick a community guide (this line looks like: ${suggestions.first().label})",
+                    color = EnktelTextDim, fontSize = 12.sp,
+                )
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    suggestions.take(12).forEach { src ->
+                        tv.enktel.app.ui.components.GlassChip(
+                            src.label,
+                            selected = supplementalUrl == src.url,
+                            accent = EnktelBlue,
+                            onClick = { useSource(src) },
+                        )
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FocusButton(
                     "Save", accent = true,
