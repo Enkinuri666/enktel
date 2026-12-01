@@ -26,7 +26,9 @@ class EpgRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWo
         }
         val profile = app.graph.playlists.activeProfile() ?: return Result.success()
         return try {
-            app.graph.epg.refresh(profile)
+            // Repairs missing tvg-ids as it goes, so a line whose channels
+            // carry no guide id picks one up without anyone opening the Finder.
+            app.graph.epg.refreshAndAutoFix(profile)
             app.graph.settings.setEpgLastSync(System.currentTimeMillis())
             Result.success()
         } catch (_: Exception) {

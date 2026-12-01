@@ -153,7 +153,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             // guide then stayed empty for good, because this whole block only
             // runs while lastSync is 0.
             val synced = graph.playlists.byId(p.id) ?: p
-            graph.epg.refresh(synced)
+            graph.epg.refreshAndAutoFix(synced)
             syncStatus = "Ready"
         } catch (ce: kotlinx.coroutines.CancellationException) { throw ce
         } catch (e: Exception) { syncStatus = "EPG failed: ${e.message ?: "unknown"}" }
@@ -211,7 +211,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                     runCatching { graph.feed.invalidate() }
                     graph.content.refreshAll(p)
                     val synced = graph.playlists.byId(p.id) ?: p
-                    graph.epg.refresh(synced)
+                    graph.epg.refreshAndAutoFix(synced)
                     runCatching { graph.playlists.markSynced(p) }
                 } catch (ce: kotlinx.coroutines.CancellationException) {
                     throw ce

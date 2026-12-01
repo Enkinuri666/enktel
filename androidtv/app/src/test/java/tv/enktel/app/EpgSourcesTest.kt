@@ -76,4 +76,35 @@ class EpgSourcesTest {
         // Croatia is present, since it is the line that prompted all this.
         assertNotNull(EpgSources.ALL.firstOrNull { it.cc == "hr" })
     }
+
+    // ---- the countries added for this line's US / AU / UK channels ----
+
+    @Test
+    fun `a US line is offered all three United States files, together and first`() {
+        // The mirror splits the States into network, local and sports files;
+        // offering only the first would leave most of a US lineup unguided.
+        val ranked = EpgSources.suggestionsFor(listOf("ESPN.us", "CNN.us", "ABC.us"))
+        val lifted = ranked.take(3)
+        assertTrue("expected three us files first", lifted.all { it.cc == "us" })
+        assertEquals("United States", lifted[0].label)
+        assertEquals(3, EpgSources.ALL.count { it.cc == "us" })
+    }
+
+    @Test
+    fun `an Australian line leads with Australia`() {
+        assertEquals("Australia", EpgSources.suggestionsFor(listOf("ABCPerth.au", "Seven.au")).first().label)
+    }
+
+    @Test
+    fun `a UK line leads with the United Kingdom`() {
+        assertEquals("United Kingdom", EpgSources.suggestionsFor(listOf("Quest.Red.uk")).first().label)
+    }
+
+    @Test
+    fun `a mixed line lifts every country it carries ahead of the rest`() {
+        // us is the more common code, so its files lead; the uk file still
+        // comes before any country this line does not carry at all.
+        val ranked = EpgSources.suggestionsFor(listOf("a.us", "b.us", "c.uk"))
+        assertEquals(listOf("us", "us", "us", "uk"), ranked.take(4).map { it.cc })
+    }
 }
