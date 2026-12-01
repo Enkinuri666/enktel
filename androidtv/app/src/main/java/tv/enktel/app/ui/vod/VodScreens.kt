@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
@@ -65,6 +67,7 @@ import tv.enktel.app.ui.theme.EnktelSurfaceHigh
 import tv.enktel.app.ui.theme.EnktelTextDim
 import tv.enktel.app.ui.components.tvRailFocus
 import tv.enktel.app.ui.components.tvGridFocus
+import tv.enktel.app.ui.components.browseContentEntry
 
 /** Shared PIN gate for locked VOD/series categories. */
 class ParentalGateState {
@@ -362,10 +365,12 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
         else -> 150.dp
     }
     var showCategories by remember { mutableStateOf(false) }
+    val gridEntry = remember { FocusRequester() }
 
     VodBrowseShell(graph) {
+        val contentReady = !loading && movies.isNotEmpty()
         if (narrow) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
                 CategoryChipRow(
                     "Movies",
                     categories.map { it.categoryId to it.name },
@@ -381,9 +386,10 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
                     onSort = { scope.launch { graph.settings.setVodSort(it) } },
                     query = query, onQuery = { query = it },
                     refreshing = vodRefreshing, onRefresh = onVodRefresh,
+                    gridEntry = gridEntry,
                 )
             }
-        } else Column(Modifier.fillMaxSize()) {
+        } else Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
             CategoryBar(
                 "Movies",
                 current = categories.firstOrNull { it.categoryId == cat }?.name ?: "All",
@@ -397,6 +403,7 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
                 onSort = { scope.launch { graph.settings.setVodSort(it) } },
                 query = query, onQuery = { query = it },
                 refreshing = vodRefreshing, onRefresh = onVodRefresh,
+                gridEntry = gridEntry,
             )
         }
     }
@@ -433,6 +440,7 @@ private fun MoviesGrid(
     onQuery: (String) -> Unit,
     refreshing: Boolean = false,
     onRefresh: () -> Unit = {},
+    gridEntry: FocusRequester,
 ) {
     Column(Modifier.fillMaxSize()) {
         FilterBar(
@@ -481,7 +489,7 @@ private fun MoviesGrid(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize().tvGridFocus(pos.focusEntry),
+                modifier = Modifier.fillMaxSize().focusRequester(gridEntry).tvGridFocus(pos.focusEntry),
             ) {
                     if (hero != null) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -535,6 +543,7 @@ private fun SeriesGrid(
     onQuery: (String) -> Unit,
     refreshing: Boolean = false,
     onRefresh: () -> Unit = {},
+    gridEntry: FocusRequester,
 ) {
     Column(Modifier.fillMaxSize()) {
         FilterBar(
@@ -578,7 +587,7 @@ private fun SeriesGrid(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize().tvGridFocus(pos.focusEntry),
+                modifier = Modifier.fillMaxSize().focusRequester(gridEntry).tvGridFocus(pos.focusEntry),
             ) {
                 if (hero != null) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -672,10 +681,12 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
         else -> 150.dp
     }
     var showCategories by remember { mutableStateOf(false) }
+    val gridEntry = remember { FocusRequester() }
 
     VodBrowseShell(graph) {
+        val contentReady = !loading && series.isNotEmpty()
         if (narrow) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
                 CategoryChipRow(
                     "Series",
                     categories.map { it.categoryId to it.name },
@@ -691,9 +702,10 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
                     onSort = { scope.launch { graph.settings.setVodSort(it) } },
                     query = query, onQuery = { query = it },
                     refreshing = vodRefreshing, onRefresh = onVodRefresh,
+                    gridEntry = gridEntry,
                 )
             }
-        } else Column(Modifier.fillMaxSize()) {
+        } else Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
             CategoryBar(
                 "Series",
                 current = categories.firstOrNull { it.categoryId == cat }?.name ?: "All",
@@ -707,6 +719,7 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
                 onSort = { scope.launch { graph.settings.setVodSort(it) } },
                 query = query, onQuery = { query = it },
                 refreshing = vodRefreshing, onRefresh = onVodRefresh,
+                gridEntry = gridEntry,
             )
         }
     }
