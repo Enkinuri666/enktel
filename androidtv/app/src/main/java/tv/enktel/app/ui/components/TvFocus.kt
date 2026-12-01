@@ -126,6 +126,34 @@ fun Modifier.tvRailFocus(): Modifier = this.focusGroup().focusRestorer()
 fun Modifier.tvGridFocus(): Modifier = this.focusRestorer()
 
 /**
+ * Where focus should land when the shell hands a browse screen the remote.
+ *
+ * ### Why the menu kept selecting itself
+ *
+ * > the menu is automatically opened and selected each time a user opens the
+ * > movies and series screens, having them navigate off of the menu each time
+ *
+ * [tv.enktel.app.ui.components.TvNavShell] requests focus into the content on
+ * every arrival, and a request on a group goes to its **first focusable
+ * descendant**. On Movies and Series that is the category control at the top
+ * of the column, not the posters — so arriving on the screen opened the
+ * category picker's button and every visit started with a press spent moving
+ * off it. The grid's own [tvGridFocus] could not help: focus never reached
+ * the grid for it to have an opinion about.
+ *
+ * Naming the grid as the column's entry point fixes it at the level the
+ * decision is actually made. The grid keeps its own restorer, so the chain is
+ * column → grid → the cell the viewer left, and the category bar is reached
+ * by pressing UP, which is where a viewer looks for it.
+ *
+ * `ready` is false while the catalogue is loading or empty, when there is no
+ * grid composed to send focus to; the column then behaves as it did before
+ * rather than pointing at a requester attached to nothing.
+ */
+fun Modifier.browseContentEntry(entry: FocusRequester, ready: Boolean): Modifier =
+    if (ready) this.focusGroup().focusRestorer(entry) else this
+
+/**
  * The same, with an explicit entry point for when there is nothing to restore.
  *
  * Restoration only works within one composition. Opening a title disposes the

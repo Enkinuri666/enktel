@@ -89,6 +89,7 @@ fun SpeedTestScreen(graph: AppGraph, nav: NavHostController) {
     var liveSample by remember { mutableStateOf<SpeedTestEngine.SpeedSample?>(null) }
     val speedHistory = remember { mutableStateListOf<Float>() }
     var result by remember { mutableStateOf<SpeedTestEngine.Result?>(null) }
+    var showDetail by remember { mutableStateOf(false) }
 
     // Leaving the screen discards the run.
     //
@@ -266,283 +267,299 @@ fun SpeedTestScreen(graph: AppGraph, nav: NavHostController) {
                     )
                 }
             }
+            // Nine cards of panel internals, behind one press.
+            //
+            // The screen answered "is my connection good enough" and then,
+            // without being asked, "what is the redirect chain, which codecs
+            // does the panel serve, how many parallel probes did it accept" —
+            // nine cards of it between the verdict and the advice. All of it
+            // matters when something is wrong and none of it is what the
+            // viewer came for, so it waits to be asked for now.
             item {
-                DiagCard("Network") {
-                    MetricRow("Resolved IP", r.resolvedIp ?: "unresolved")
-                    MetricRow("DNS lookup", "${r.dnsLookupMs} ms")
-                    MetricRow("Connection type", r.connectionType.name)
-                    if (r.downloadStreams > 0) {
-                        // Says what the headline figure is a measurement *of*.
-                        // A panel rate-limits per request, so one socket
-                        // reports one request's allowance and several report
-                        // the line — a difference worth being explicit about
-                        // next to a number the viewer may take to their ISP.
-                        MetricRow(
-                            "Measured over",
-                            if (r.downloadStreams == 1) "1 connection"
-                            else "${r.downloadStreams} connections",
-                        )
-                    }
-                    if (r.device.linkDownKbps > 0) {
-                        // Side by side with the measured figure on purpose:
-                        // a link rated far above what the panel delivered
-                        // puts the bottleneck past the user's own network.
-                        MetricRow(
-                            "Link estimate (OS)",
-                            "%.0f Mbps".format(r.device.linkDownKbps / 1000.0),
-                        )
-                    }
-                }
+                FocusButton(
+                    if (showDetail) "Hide technical detail" else "Show technical detail",
+                    onClick = { showDetail = !showDetail },
+                )
             }
-            if (!r.device.isEmpty()) {
+            if (showDetail) {
                 item {
-                    DiagCard("This device") {
-                        MetricRow("Model", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
-                        MetricRow("Display", r.device.displayLabel)
-                        MetricRow("HDR", r.device.hdrTypes.joinToString(", ").ifBlank { "SDR only" })
-                        if (r.device.totalRamMb > 0) {
+                    DiagCard("Network") {
+                        MetricRow("Resolved IP", r.resolvedIp ?: "unresolved")
+                        MetricRow("DNS lookup", "${r.dnsLookupMs} ms")
+                        MetricRow("Connection type", r.connectionType.name)
+                        if (r.downloadStreams > 0) {
+                            // Says what the headline figure is a measurement *of*.
+                            // A panel rate-limits per request, so one socket
+                            // reports one request's allowance and several report
+                            // the line — a difference worth being explicit about
+                            // next to a number the viewer may take to their ISP.
                             MetricRow(
-                                "Memory free",
-                                "${r.device.availRamMb} MB of ${r.device.totalRamMb} MB",
-                                color = if (r.device.totalRamMb in 1..1200) EnktelLive else Color.White,
+                                "Measured over",
+                                if (r.downloadStreams == 1) "1 connection"
+                                else "${r.downloadStreams} connections",
                             )
                         }
-                        if (r.device.totalStorageMb > 0) {
+                        if (r.device.linkDownKbps > 0) {
+                            // Side by side with the measured figure on purpose:
+                            // a link rated far above what the panel delivered
+                            // puts the bottleneck past the user's own network.
                             MetricRow(
-                                "Storage free",
-                                "%.1f GB of %.1f GB".format(
-                                    r.device.freeStorageMb / 1024.0, r.device.totalStorageMb / 1024.0,
-                                ),
-                                color = if (r.device.freeStorageMb in 1..500) EnktelLive else Color.White,
-                            )
-                        }
-                        if (r.device.abi.isNotBlank()) MetricRow("Architecture", r.device.abi)
-                    }
-                }
-                item {
-                    // The half of "why does this stutter" that a throughput
-                    // test cannot see. A software HEVC path judders on a
-                    // gigabit line and nothing else in this report says so.
-                    DiagCard("Video decoders") {
-                        listOf("H.264", "HEVC", "AV1", "VP9").forEach { label ->
-                            val d = r.device.decoder(label)
-                            MetricRow(
-                                label,
-                                when {
-                                    d == null -> "not supported"
-                                    else -> (if (d.hardware) "hardware" else "software") +
-                                        d.resolutionLabel.let { if (it.isBlank()) "" else " · up to $it" }
-                                },
-                                color = when {
-                                    d == null -> EnktelTextDim
-                                    !d.hardware -> EnktelWarn
-                                    else -> EnktelOk
-                                },
+                                "Link estimate (OS)",
+                                "%.0f Mbps".format(r.device.linkDownKbps / 1000.0),
                             )
                         }
                     }
                 }
-            }
-            if (!r.catalogue.isEmpty()) {
-                val c = r.catalogue
-                item {
-                    DiagCard("Catalogue on this device") {
-                        MetricRow("Channels", "${c.channels}")
-                        MetricRow("Movies / series", "${c.movies} / ${c.series}")
-                        if (c.lastSyncMs > 0) {
-                            MetricRow("Last synced", TimeFormat.format("d MMM, HH:mm", c.lastSyncMs))
-                        }
-                        MetricRow(
-                            "Guide loaded",
-                            if (c.epgProgrammes == 0) "empty" else
-                                "${c.epgProgrammes} programmes · ${c.epgChannels} channels (${c.epgCoveragePct}%)",
-                            color = when {
-                                c.epgProgrammes == 0 -> EnktelLive
-                                c.epgCoveragePct < 50 -> EnktelWarn
-                                else -> EnktelOk
-                            },
-                        )
-                        MetricRow(
-                            "Guide depth",
-                            if (c.epgDaysAhead <= 0) "does not reach past today" else "${c.epgDaysAhead} days ahead",
-                            color = if (c.epgDaysAhead <= 0) EnktelWarn else Color.White,
-                        )
-                        MetricRow(
-                            "Catch-Up channels",
-                            if (c.catchupChannels == 0) "none on this line" else
-                                "${c.catchupChannels}" + if (c.catchupDays > 0) " · up to ${c.catchupDays} days back" else "",
-                            color = if (c.catchupChannels == 0) EnktelWarn else EnktelOk,
-                        )
-                    }
-                }
-            }
-            if (speedHistory.size >= 2) {
-                item {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(EnktelSurface)
-                            .padding(14.dp),
-                    ) {
-                        Text(
-                            "Throughput over the ${SpeedTestEngine.WINDOW_SEC}s sample",
-                            color = EnktelTextDim, fontSize = 11.sp, fontWeight = FontWeight.Black,
-                            letterSpacing = 1.2.sp,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Sparkline(speedHistory, EnktelBlue)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            // A line that ramps and holds is healthy; one that
-                            // spikes and collapses is being shaped or contended.
-                            "Peak %.1f Mbps · low %.1f Mbps".format(
-                                speedHistory.maxOrNull() ?: 0f, speedHistory.minOrNull() ?: 0f,
-                            ),
-                            color = Color.White.copy(0.85f), fontSize = 12.sp,
-                        )
-                    }
-                }
-            }
-            if (!r.server.isEmpty()) {
-                item {
-                    DiagCard("Panel · Xtream Codes API") {
-                        if (r.server.url.isNotBlank()) MetricRow("URL", r.server.url)
-                        if (r.server.protocol.isNotBlank() || r.server.port.isNotBlank()) {
-                            MetricRow(
-                                "Protocol / port",
-                                "${r.server.protocol.uppercase()}  ${r.server.port}${if (r.server.httpsPort.isNotBlank()) " · https ${r.server.httpsPort}" else ""}",
-                            )
-                        }
-                        if (r.server.serverSoftware.isNotBlank()) MetricRow("Server software", r.server.serverSoftware)
-                        if (r.server.transcoderProcess.isNotBlank()) MetricRow("Transcoder", r.server.transcoderProcess)
-                        if (r.server.timezone.isNotBlank()) MetricRow("Timezone / clock", "${r.server.timezone} · ${r.server.timeNow}")
-                        if (r.server.maxConnections > 0) {
-                            MetricRow(
-                                "Connections used",
-                                "${r.server.activeConnections} / ${r.server.maxConnections}${if (r.server.trial) " (trial)" else ""}",
-                                color = if (r.server.activeConnections >= r.server.maxConnections && r.server.maxConnections > 0) EnktelLive else Color.White,
-                            )
-                        }
-                        if (r.server.expiresAt > 0) {
-                            // Fetched since v1.23 and never shown, so an
-                            // expired line has been reading as a network fault.
-                            val daysLeft = (r.server.expiresAt - System.currentTimeMillis()) / 86_400_000L
-                            MetricRow(
-                                "Subscription",
-                                TimeFormat.format("d MMM yyyy", r.server.expiresAt) +
-                                    " · " + tv.enktel.app.data.net.expiryLabel(r.server.expiresAt),
-                                color = when {
-                                    daysLeft < 0 -> EnktelLive
-                                    daysLeft <= 3 -> EnktelWarn
-                                    else -> EnktelOk
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            r.liveProbe?.let { probe ->
-                item {
-                    DiagCard("Live stream probe", ok = probe.ok) {
-                        MetricRow("HTTP", "${probe.httpCode}", color = if (probe.ok) EnktelOk else EnktelLive)
-                        MetricRow("Container", probe.container)
-                        if (probe.contentType.isNotBlank()) MetricRow("Content-Type", probe.contentType)
-                        if (probe.codecHint.isNotBlank()) MetricRow("Codec (hint)", probe.codecHint)
-                        if (probe.serverHeader.isNotBlank()) MetricRow("Server", probe.serverHeader)
-                        MetricRow("Transcoder in path", probe.transcoderHint.ifBlank { "direct / unknown" })
-                        probe.error?.let { MetricRow("Error", it, color = EnktelLive) }
-                    }
-                }
-            }
-            r.vodProbe?.let { probe ->
-                item {
-                    DiagCard("VOD stream probe", ok = probe.ok) {
-                        MetricRow("HTTP", "${probe.httpCode}", color = if (probe.ok) EnktelOk else EnktelLive)
-                        MetricRow("Container", probe.container)
-                        if (probe.contentType.isNotBlank()) MetricRow("Content-Type", probe.contentType)
-                        if (probe.codecHint.isNotBlank()) MetricRow("Codec (hint)", probe.codecHint)
-                    }
-                }
-            }
-
-            // v1.23 additions — protocol / TLS + URL-shape simulation + cap
-            if (r.protocol.httpVersion.isNotBlank() || r.protocol.tlsVersion.isNotBlank()) {
-                item {
-                    DiagCard("HTTP + TLS") {
-                        if (r.protocol.httpVersion.isNotBlank()) MetricRow("HTTP version", r.protocol.httpVersion)
-                        if (r.protocol.tlsVersion.isNotBlank()) MetricRow("TLS version", r.protocol.tlsVersion)
-                        if (r.protocol.handshakeMs > 0) MetricRow("Handshake", "${r.protocol.handshakeMs} ms")
-                        if (r.protocol.redirectChain.isNotEmpty()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text("Redirect chain", color = EnktelTextDim, fontSize = 11.sp, fontWeight = FontWeight.Black)
-                            r.protocol.redirectChain.forEach {
-                                Text(it, color = Color.White.copy(0.9f), fontSize = 12.sp,
-                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (r.urlShapes.liveShapes.isNotEmpty()) {
-                item { GroupHeader("URL shape simulation") }
-                r.urlShapes.bestLive?.let { best ->
+                if (!r.device.isEmpty()) {
                     item {
-                        Text(
-                            "Best-matching shape for live: ${best.url.substringAfterLast('/')}",
-                            color = EnktelOk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                        )
+                        DiagCard("This device") {
+                            MetricRow("Model", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                            MetricRow("Display", r.device.displayLabel)
+                            MetricRow("HDR", r.device.hdrTypes.joinToString(", ").ifBlank { "SDR only" })
+                            if (r.device.totalRamMb > 0) {
+                                MetricRow(
+                                    "Memory free",
+                                    "${r.device.availRamMb} MB of ${r.device.totalRamMb} MB",
+                                    color = if (r.device.totalRamMb in 1..1200) EnktelLive else Color.White,
+                                )
+                            }
+                            if (r.device.totalStorageMb > 0) {
+                                MetricRow(
+                                    "Storage free",
+                                    "%.1f GB of %.1f GB".format(
+                                        r.device.freeStorageMb / 1024.0, r.device.totalStorageMb / 1024.0,
+                                    ),
+                                    color = if (r.device.freeStorageMb in 1..500) EnktelLive else Color.White,
+                                )
+                            }
+                            if (r.device.abi.isNotBlank()) MetricRow("Architecture", r.device.abi)
+                        }
                     }
-                }
-                items(r.urlShapes.liveShapes) { s ->
-                    val statusColor = when {
-                        s.ok -> EnktelOk
-                        s.code == 0 -> EnktelLive
-                        s.code in 400..499 -> EnktelWarn
-                        else -> EnktelLive
-                    }
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(EnktelSurface)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            val label = s.url.substringAfter(r.host).ifBlank { s.url }
-                            Text(label, color = Color.White, fontSize = 12.sp,
-                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            if (s.error != null) {
-                                Text(s.error.take(80), color = EnktelTextDim, fontSize = 10.sp,
-                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    item {
+                        // The half of "why does this stutter" that a throughput
+                        // test cannot see. A software HEVC path judders on a
+                        // gigabit line and nothing else in this report says so.
+                        DiagCard("Video decoders") {
+                            listOf("H.264", "HEVC", "AV1", "VP9").forEach { label ->
+                                val d = r.device.decoder(label)
+                                MetricRow(
+                                    label,
+                                    when {
+                                        d == null -> "not supported"
+                                        else -> (if (d.hardware) "hardware" else "software") +
+                                            d.resolutionLabel.let { if (it.isBlank()) "" else " · up to $it" }
+                                    },
+                                    color = when {
+                                        d == null -> EnktelTextDim
+                                        !d.hardware -> EnktelWarn
+                                        else -> EnktelOk
+                                    },
+                                )
                             }
                         }
-                        Text(
-                            if (s.code == 0) "err" else "${s.code} · ${s.ms}ms",
-                            color = statusColor, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        )
                     }
                 }
-            }
+                if (!r.catalogue.isEmpty()) {
+                    val c = r.catalogue
+                    item {
+                        DiagCard("Catalogue on this device") {
+                            MetricRow("Channels", "${c.channels}")
+                            MetricRow("Movies / series", "${c.movies} / ${c.series}")
+                            if (c.lastSyncMs > 0) {
+                                MetricRow("Last synced", TimeFormat.format("d MMM, HH:mm", c.lastSyncMs))
+                            }
+                            MetricRow(
+                                "Guide loaded",
+                                if (c.epgProgrammes == 0) "empty" else
+                                    "${c.epgProgrammes} programmes · ${c.epgChannels} channels (${c.epgCoveragePct}%)",
+                                color = when {
+                                    c.epgProgrammes == 0 -> EnktelLive
+                                    c.epgCoveragePct < 50 -> EnktelWarn
+                                    else -> EnktelOk
+                                },
+                            )
+                            MetricRow(
+                                "Guide depth",
+                                if (c.epgDaysAhead <= 0) "does not reach past today" else "${c.epgDaysAhead} days ahead",
+                                color = if (c.epgDaysAhead <= 0) EnktelWarn else Color.White,
+                            )
+                            MetricRow(
+                                "Catch-Up channels",
+                                if (c.catchupChannels == 0) "none on this line" else
+                                    "${c.catchupChannels}" + if (c.catchupDays > 0) " · up to ${c.catchupDays} days back" else "",
+                                color = if (c.catchupChannels == 0) EnktelWarn else EnktelOk,
+                            )
+                        }
+                    }
+                }
+                if (speedHistory.size >= 2) {
+                    item {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(EnktelSurface)
+                                .padding(14.dp),
+                        ) {
+                            Text(
+                                "Throughput over the ${SpeedTestEngine.WINDOW_SEC}s sample",
+                                color = EnktelTextDim, fontSize = 11.sp, fontWeight = FontWeight.Black,
+                                letterSpacing = 1.2.sp,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Sparkline(speedHistory, EnktelBlue)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                // A line that ramps and holds is healthy; one that
+                                // spikes and collapses is being shaped or contended.
+                                "Peak %.1f Mbps · low %.1f Mbps".format(
+                                    speedHistory.maxOrNull() ?: 0f, speedHistory.minOrNull() ?: 0f,
+                                ),
+                                color = Color.White.copy(0.85f), fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+                if (!r.server.isEmpty()) {
+                    item {
+                        DiagCard("Panel · Xtream Codes API") {
+                            if (r.server.url.isNotBlank()) MetricRow("URL", r.server.url)
+                            if (r.server.protocol.isNotBlank() || r.server.port.isNotBlank()) {
+                                MetricRow(
+                                    "Protocol / port",
+                                    "${r.server.protocol.uppercase()}  ${r.server.port}${if (r.server.httpsPort.isNotBlank()) " · https ${r.server.httpsPort}" else ""}",
+                                )
+                            }
+                            if (r.server.serverSoftware.isNotBlank()) MetricRow("Server software", r.server.serverSoftware)
+                            if (r.server.transcoderProcess.isNotBlank()) MetricRow("Transcoder", r.server.transcoderProcess)
+                            if (r.server.timezone.isNotBlank()) MetricRow("Timezone / clock", "${r.server.timezone} · ${r.server.timeNow}")
+                            if (r.server.maxConnections > 0) {
+                                MetricRow(
+                                    "Connections used",
+                                    "${r.server.activeConnections} / ${r.server.maxConnections}${if (r.server.trial) " (trial)" else ""}",
+                                    color = if (r.server.activeConnections >= r.server.maxConnections && r.server.maxConnections > 0) EnktelLive else Color.White,
+                                )
+                            }
+                            if (r.server.expiresAt > 0) {
+                                // Fetched since v1.23 and never shown, so an
+                                // expired line has been reading as a network fault.
+                                val daysLeft = (r.server.expiresAt - System.currentTimeMillis()) / 86_400_000L
+                                MetricRow(
+                                    "Subscription",
+                                    TimeFormat.format("d MMM yyyy", r.server.expiresAt) +
+                                        " · " + tv.enktel.app.data.net.expiryLabel(r.server.expiresAt),
+                                    color = when {
+                                        daysLeft < 0 -> EnktelLive
+                                        daysLeft <= 3 -> EnktelWarn
+                                        else -> EnktelOk
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
 
-            if (r.connectionCap.attempted > 0) {
-                val cap = r.connectionCap
-                item {
-                    DiagCard("Concurrent connection cap") {
-                        MetricRow(
-                            "Parallel probes",
-                            "${cap.succeeded} / ${cap.attempted} succeeded" + if (cap.rejectedAt > 0) " · panel rejected at slot ${cap.rejectedAt}" else "",
-                            color = when {
-                                cap.succeeded == cap.attempted -> EnktelOk
-                                cap.succeeded >= 4 -> EnktelWarn
-                                else -> EnktelLive
-                            },
-                        )
+                r.liveProbe?.let { probe ->
+                    item {
+                        DiagCard("Live stream probe", ok = probe.ok) {
+                            MetricRow("HTTP", "${probe.httpCode}", color = if (probe.ok) EnktelOk else EnktelLive)
+                            MetricRow("Container", probe.container)
+                            if (probe.contentType.isNotBlank()) MetricRow("Content-Type", probe.contentType)
+                            if (probe.codecHint.isNotBlank()) MetricRow("Codec (hint)", probe.codecHint)
+                            if (probe.serverHeader.isNotBlank()) MetricRow("Server", probe.serverHeader)
+                            MetricRow("Transcoder in path", probe.transcoderHint.ifBlank { "direct / unknown" })
+                            probe.error?.let { MetricRow("Error", it, color = EnktelLive) }
+                        }
+                    }
+                }
+                r.vodProbe?.let { probe ->
+                    item {
+                        DiagCard("VOD stream probe", ok = probe.ok) {
+                            MetricRow("HTTP", "${probe.httpCode}", color = if (probe.ok) EnktelOk else EnktelLive)
+                            MetricRow("Container", probe.container)
+                            if (probe.contentType.isNotBlank()) MetricRow("Content-Type", probe.contentType)
+                            if (probe.codecHint.isNotBlank()) MetricRow("Codec (hint)", probe.codecHint)
+                        }
+                    }
+                }
+
+                // v1.23 additions — protocol / TLS + URL-shape simulation + cap
+                if (r.protocol.httpVersion.isNotBlank() || r.protocol.tlsVersion.isNotBlank()) {
+                    item {
+                        DiagCard("HTTP + TLS") {
+                            if (r.protocol.httpVersion.isNotBlank()) MetricRow("HTTP version", r.protocol.httpVersion)
+                            if (r.protocol.tlsVersion.isNotBlank()) MetricRow("TLS version", r.protocol.tlsVersion)
+                            if (r.protocol.handshakeMs > 0) MetricRow("Handshake", "${r.protocol.handshakeMs} ms")
+                            if (r.protocol.redirectChain.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text("Redirect chain", color = EnktelTextDim, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                r.protocol.redirectChain.forEach {
+                                    Text(it, color = Color.White.copy(0.9f), fontSize = 12.sp,
+                                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (r.urlShapes.liveShapes.isNotEmpty()) {
+                    item { GroupHeader("URL shape simulation") }
+                    r.urlShapes.bestLive?.let { best ->
+                        item {
+                            Text(
+                                "Best-matching shape for live: ${best.url.substringAfterLast('/')}",
+                                color = EnktelOk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    items(r.urlShapes.liveShapes) { s ->
+                        val statusColor = when {
+                            s.ok -> EnktelOk
+                            s.code == 0 -> EnktelLive
+                            s.code in 400..499 -> EnktelWarn
+                            else -> EnktelLive
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(EnktelSurface)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                val label = s.url.substringAfter(r.host).ifBlank { s.url }
+                                Text(label, color = Color.White, fontSize = 12.sp,
+                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                if (s.error != null) {
+                                    Text(s.error.take(80), color = EnktelTextDim, fontSize = 10.sp,
+                                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                }
+                            }
+                            Text(
+                                if (s.code == 0) "err" else "${s.code} · ${s.ms}ms",
+                                color = statusColor, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+
+                if (r.connectionCap.attempted > 0) {
+                    val cap = r.connectionCap
+                    item {
+                        DiagCard("Concurrent connection cap") {
+                            MetricRow(
+                                "Parallel probes",
+                                "${cap.succeeded} / ${cap.attempted} succeeded" + if (cap.rejectedAt > 0) " · panel rejected at slot ${cap.rejectedAt}" else "",
+                                color = when {
+                                    cap.succeeded == cap.attempted -> EnktelOk
+                                    cap.succeeded >= 4 -> EnktelWarn
+                                    else -> EnktelLive
+                                },
+                            )
+                        }
                     }
                 }
             }

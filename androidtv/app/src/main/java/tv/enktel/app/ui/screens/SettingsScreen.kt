@@ -7,6 +7,7 @@ import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
@@ -171,6 +172,16 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
         SectionTitle(t.settingsTitle)
         if (status.isNotBlank()) Text(status, color = EnktelOk, fontSize = 13.sp)
 
+        // Find-a-setting, first. On a page with nine categories behind it, the
+        // quickest route to a setting is naming it — and it used to sit at the
+        // bottom of everything above the categories, where you only found it
+        // after giving up on hunting.
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().widthIn(max = 420.dp)) {
+            tv.enktel.app.ui.components.TvTextField(
+                settingsQuery, { settingsQuery = it }, "Find a setting…",
+            )
+        }
+
         // Above the category tabs on purpose. Expiry and the connection cap are
         // what people open Settings to check, and the v1.38.1 split had filed
         // them under Playlists where you have to know to look.
@@ -188,10 +199,6 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
             if (simpleMenu) t.menuSimple else t.menuFull,
             accent = !simpleMenu,
             onClick = { scope.launch { graph.settings.setSimpleMenu(!simpleMenu) } },
-        )
-        Text(
-            if (simpleMenu) t.menuSimpleHelp else t.menuFullHelp,
-            color = EnktelTextDim, fontSize = 13.sp,
         )
 
         // Language, right beside the menu switch.
@@ -222,18 +229,7 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
             FocusButton(t.manageCategories,
                 onClick = { nav.navigate("manageCategories") })
         }
-        Text(
-            t.diagnosticsHelp,
-            color = EnktelTextDim, fontSize = 13.sp, maxLines = 2,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        )
 
-        // Find-a-setting: type what it does, jump to the tab it lives behind.
-        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().widthIn(max = 420.dp)) {
-            tv.enktel.app.ui.components.TvTextField(
-                settingsQuery, { settingsQuery = it }, "Find a setting…",
-            )
-        }
 
         // Sections down the side, not along the top.
         //
@@ -431,9 +427,10 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
                 val stem = p?.name?.replace(Regex("[^A-Za-z0-9 _-]"), "")?.trim().orEmpty()
                 exportPicker.launchOr("${stem.ifBlank { "enktel" }}.m3u") { toaster.error(PickerMissing.EXPORT) }
             })
-            FocusButton("☰ Manage Categories", accent = true, onClick = { nav.navigate("manageCategories") })
-            FocusButton("📶 Network Speed Test", onClick = { nav.navigate("speedTest") })
-            FocusButton("📺 EPG Finder", onClick = { nav.navigate("epgFinder") })
+            // Manage Categories and the speed test are the quick actions at the
+            // top of this page; a second copy here, in emoji and untranslated,
+            // was two routes to one screen and two spellings of one name.
+            FocusButton("EPG Finder", onClick = { nav.navigate("epgFinder") })
         }
 
         Spacer(Modifier.height(10.dp))
@@ -1010,7 +1007,7 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
         }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FocusButton("📁  Pick download folder", onClick = {
+            FocusButton("Choose download folder", icon = Icons.Rounded.Folder, onClick = {
                 folderPicker.launchOr(null) { toaster.error(PickerMissing.FOLDER) }
             })
             if (dlFolderUri.isNotBlank()) {
@@ -1023,8 +1020,8 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         Text(
-            if (dlFolderUri.isBlank()) "Default: the app's private Movies dir (uninstall-cleaned)."
-            else "Current: ${dlFolderUri.take(80)}…",
+            if (dlFolderUri.isBlank()) "Downloads are kept inside the app, and removed if you uninstall it."
+            else "Saving to ${dlFolderUri.take(80)}…",
             color = EnktelTextDim, fontSize = 13.sp,
         )
 
@@ -1135,7 +1132,7 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (pinHash.isNotBlank()) {
-            Text("Tap a category to lock/unlock it (🔒 = PIN required):", color = EnktelTextDim, fontSize = 13.sp)
+            Text("Pick the categories that should ask for the PIN:", color = EnktelTextDim, fontSize = 13.sp)
             val liveCats by remember(activeId) { graph.content.categories(activeId, "live") }.collectAsStateWithLifecycle(initialValue = emptyList())
             val vodCats by remember(activeId) { graph.content.categories(activeId, "vod") }.collectAsStateWithLifecycle(initialValue = emptyList())
             val seriesCats by remember(activeId) { graph.content.categories(activeId, "series") }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -1319,7 +1316,7 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
         Spacer(Modifier.height(10.dp))
         SettingsGroupTitle("Audio")
         val loud by graph.settings.loudnessOn.collectAsStateWithLifecycle(initialValue = false)
-        FocusButton("Loudness normalization: ${if (loud) "ON" else "off"}", accent = loud, onClick = {
+        FocusButton("Loudness normalisation: ${if (loud) "On" else "Off"}", accent = loud, onClick = {
             scope.launch { graph.settings.setLoudnessOn(!loud) }
         })
 
@@ -1386,7 +1383,7 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FocusButton("Auto-play next episode: ${if (autoplay) "on" else "off"}", accent = autoplay, onClick = {
+                FocusButton("Auto-play next episode: ${if (autoplay) "On" else "Off"}", accent = autoplay, onClick = {
                     scope.launch { graph.settings.setAutoplayNextEp(!autoplay) }
                 })
                 FocusButton("Skip intro: ${skipIntro}s", onClick = {
@@ -1397,7 +1394,7 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FocusButton("Picture-in-Picture: ${if (pip) "on" else "off"}", accent = pip, onClick = {
+                FocusButton("Picture-in-Picture: ${if (pip) "On" else "Off"}", accent = pip, onClick = {
                     scope.launch { graph.settings.setPipEnabled(!pip) }
                 })
                 FocusButton(
@@ -1469,7 +1466,7 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
             color = EnktelTextDim, fontSize = 13.sp,
         )
         val scoresOn by graph.settings.scoresEnabled.collectAsStateWithLifecycle(initialValue = false)
-        FocusButton("Live scores (TheSportsDB): ${if (scoresOn) "ON" else "off"}", accent = scoresOn, onClick = {
+        FocusButton("Live scores: ${if (scoresOn) "On" else "Off"}", accent = scoresOn, onClick = {
             scope.launch { graph.settings.setScoresEnabled(!scoresOn) }
         })
         val matchCenterOn by graph.settings.matchCenterEnabled.collectAsStateWithLifecycle(initialValue = true)
@@ -1488,8 +1485,8 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FocusButton("🔎  Live sport finder", onClick = { nav.navigate("sportsFinder") })
-            FocusButton("🏟  Sports Hub", onClick = { nav.navigate("sports") })
+            FocusButton("Live sport finder", icon = Icons.Rounded.SportsSoccer, onClick = { nav.navigate("sportsFinder") })
+            FocusButton("Sports Hub", icon = Icons.Rounded.SportsSoccer, onClick = { nav.navigate("sports") })
         }
         Spacer(Modifier.height(14.dp))
         SettingsGroupTitle("Following")
@@ -1615,9 +1612,9 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
         ) {
             FocusButton("Exit player", accent = backAction == "exit",
                 onClick = { scope.launch { graph.settings.setBackAction("exit") } })
-            FocusButton("⧉ Standard PiP", accent = backAction == "pip",
+            FocusButton("Picture-in-Picture", accent = backAction == "pip",
                 onClick = { scope.launch { graph.settings.setBackAction("pip") } })
-            FocusButton("▤ Dock & browse", accent = backAction == "dock",
+            FocusButton("Dock and keep browsing", accent = backAction == "dock",
                 onClick = { scope.launch { graph.settings.setBackAction("dock") } })
         }
         Text(
@@ -2228,7 +2225,7 @@ private fun RealDebridSection(
                     busy = false
                 }
             })
-            FocusButton("📂 Browse my Real-Debrid", accent = true, onClick = { nav.navigate("debrid") })
+            FocusButton("Browse my Real-Debrid", icon = Icons.Rounded.Folder, accent = true, onClick = { nav.navigate("debrid") })
             FocusButton("Disconnect", onClick = {
                 scope.launch {
                     graph.settings.setRealDebridToken("")
