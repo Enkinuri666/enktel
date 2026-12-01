@@ -33,7 +33,12 @@ class PlaylistRepository(
 
     suspend fun activeProfile(): Profile? {
         val id = settings.activeProfileIdNow()
-        return dao.byId(id) ?: dao.first()
+        return (dao.byId(id) ?: dao.first())?.also {
+            // The player cannot reach a profile from inside media3, and how
+            // many sockets it may open for one film is a property of the line.
+            // See LineLimits.
+            tv.enktel.app.data.net.LineLimits.publish(it.maxConnections)
+        }
     }
 
     /** Validates credentials against the panel, then stores the profile. */
