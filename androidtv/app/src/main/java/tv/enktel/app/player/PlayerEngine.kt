@@ -688,7 +688,13 @@ class PlayerEngine(
                 ParallelRangeDataSource.Factory(
                     http,
                     userAgent = { streamUserAgent },
-                    connections = if (lowRam) 2 else ParallelRangeDataSource.DEFAULT_CONNECTIONS,
+                    // Was `if (lowRam) 2 else 4`, with no idea what the line
+                    // allows. See ConnectionSlot.playbackConnections.
+                    connections = ConnectionSlot.playbackConnections(
+                        maxConnections = tv.enktel.app.data.net.LineLimits.maxConnections,
+                        lowRam = lowRam,
+                        ceiling = ParallelRangeDataSource.DEFAULT_CONNECTIONS,
+                    ),
                     chunkBytes = if (lowRam) 2 * 1024 * 1024 else ParallelRangeDataSource.DEFAULT_CHUNK_BYTES,
                 ),
                 lowRam,

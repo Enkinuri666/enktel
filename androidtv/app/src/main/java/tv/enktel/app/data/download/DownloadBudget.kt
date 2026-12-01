@@ -43,11 +43,23 @@ object DownloadBudget {
     /**
      * Sockets assumed when the panel publishes no cap.
      *
-     * Every plain M3U line and plenty of Xtream panels report nothing. Four
-     * is what the downloader has always assumed in that case, and it is below
-     * the per-IP caps these panels typically enforce.
+     * Every plain M3U line and plenty of Xtream panels report nothing. This
+     * was four, on the reasoning that four is below the per-IP cap such panels
+     * typically enforce. For a good many lines it is not, and the way that
+     * failed was invisible from here and miserable to watch: the surplus
+     * sockets are accepted and then hung up, [ParallelDownloader]'s adaptive
+     * throttle reads three aborts in a row exactly as designed and retires a
+     * stream, and it repeats until one is left. A download that opened at full
+     * speed settles to a single stream within seconds and stays there, because
+     * restoring a stream needs a clean 2 MB and a minute without a change, and
+     * the restored stream is aborted again on arrival. Every download pays it
+     * afresh.
+     *
+     * Two is the honest guess for a line that will not say. A line that could
+     * have spared four loses some throughput; a line that could not stops
+     * collapsing to one, which is the worse of the two by a distance.
      */
-    const val DEFAULT_BUDGET = 4
+    const val DEFAULT_BUDGET = 2
 
     /** Ceiling on range workers in one download, from [ParallelDownloader]. */
     const val MAX_STREAMS = 4

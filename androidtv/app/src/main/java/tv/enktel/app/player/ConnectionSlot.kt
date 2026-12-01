@@ -89,4 +89,37 @@ object ConnectionSlot {
      * answer is to say so rather than to offer a button that cannot help.
      */
     fun canFreeFromHere(playingHere: Boolean): Boolean = playingHere
+
+    /**
+     * How many connections playback may open for one progressive file.
+     *
+     * Splitting a film across several range requests exists to get past a
+     * *per-connection* bandwidth cap, and on many lines it genuinely helps. It
+     * was doing it with a hardcoded four, though, with no idea what the line
+     * allows — and an IPTV subscription's cap is usually per *account*, not per
+     * connection. On a two-connection line one film was quietly taking the
+     * whole allowance and then some, so the panel throttled it or hung the
+     * extra sockets up: the stutter the viewer sees, in an app that opens four
+     * sockets where a simpler one opens a single socket and plays fine.
+     *
+     * So: never take the last slot. Leave one for the panel calls, the guide
+     * and the next zap, which all go to the same host and are what the viewer
+     * notices stalling.
+     *
+     * @param maxConnections the line's published cap; 0 or less means it did
+     *   not publish one, which every plain M3U line does. Unknown is treated
+     *   as modest rather than generous — the cost of guessing high is the
+     *   stutter this exists to remove, and the cost of guessing low is some
+     *   throughput on a line that could have spared it.
+     * @param ceiling the most this build would ever use (the old constant).
+     */
+    fun playbackConnections(maxConnections: Int, lowRam: Boolean, ceiling: Int): Int {
+        val top = if (lowRam) minOf(ceiling, 2) else ceiling
+        val allowed = when {
+            maxConnections <= 0 -> 2
+            maxConnections == 1 -> 1
+            else -> maxConnections - 1
+        }
+        return allowed.coerceIn(1, maxOf(1, top))
+    }
 }

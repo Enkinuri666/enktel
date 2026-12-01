@@ -117,4 +117,39 @@ class ConnectionSlotTest {
         assertTrue(ConnectionSlot.canFreeFromHere(playingHere = true))
         assertFalse(ConnectionSlot.canFreeFromHere(playingHere = false))
     }
+    // ---- how many sockets one film may open ----
+
+    @Test
+    fun `playback never takes the line's last slot`() {
+        // One spare for the panel calls, the guide and the next zap, which all
+        // go to the same host and are what the viewer notices stalling.
+        assertEquals(1, ConnectionSlot.playbackConnections(maxConnections = 2, lowRam = false, ceiling = 4))
+        assertEquals(2, ConnectionSlot.playbackConnections(maxConnections = 3, lowRam = false, ceiling = 4))
+        assertEquals(3, ConnectionSlot.playbackConnections(maxConnections = 4, lowRam = false, ceiling = 4))
+    }
+
+    @Test
+    fun `a one-connection line plays on one socket`() {
+        assertEquals(1, ConnectionSlot.playbackConnections(maxConnections = 1, lowRam = false, ceiling = 4))
+    }
+
+    @Test
+    fun `an unpublished cap is guessed modestly, not generously`() {
+        // Every plain M3U line reports nothing. Four sockets for one film is
+        // what the panel throttles; the cost of guessing low is throughput.
+        assertEquals(2, ConnectionSlot.playbackConnections(maxConnections = 0, lowRam = false, ceiling = 4))
+        assertEquals(2, ConnectionSlot.playbackConnections(maxConnections = -5, lowRam = false, ceiling = 4))
+    }
+
+    @Test
+    fun `a generous line is still capped by the build's ceiling`() {
+        assertEquals(4, ConnectionSlot.playbackConnections(maxConnections = 20, lowRam = false, ceiling = 4))
+    }
+
+    @Test
+    fun `low memory halves the ceiling but never goes below one`() {
+        assertEquals(2, ConnectionSlot.playbackConnections(maxConnections = 20, lowRam = true, ceiling = 4))
+        assertEquals(1, ConnectionSlot.playbackConnections(maxConnections = 2, lowRam = true, ceiling = 4))
+        assertEquals(1, ConnectionSlot.playbackConnections(maxConnections = 0, lowRam = true, ceiling = 1))
+    }
 }

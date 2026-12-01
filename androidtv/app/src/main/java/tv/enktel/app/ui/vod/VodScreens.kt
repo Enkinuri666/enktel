@@ -106,33 +106,81 @@ fun rememberParentalGate(graph: AppGraph, kind: String): ParentalGateState {
     return state
 }
 
+/**
+ * The category picker, as a control rather than a column.
+ *
+ * The sidebar this replaces held 168 dp of the screen open at all times for a
+ * list most viewers touch once a session. On a television that is a column of
+ * posters' worth of width given over to navigation, which is why the artwork
+ * read as tucked into a corner of its own screen. Here the current category is
+ * a single button and the grid gets the whole width.
+ */
 @Composable
-private fun CategorySidebar(
+private fun CategoryBar(
+    title: String,
+    current: String,
+    onOpen: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SectionTitle(title)
+        Spacer(Modifier.width(14.dp))
+        FocusButton(
+            "Categories · $current",
+            icon = androidx.compose.material.icons.Icons.Rounded.Tune,
+            onClick = onOpen,
+        )
+    }
+}
+
+/**
+ * The category list, on top of the posters instead of beside them.
+ *
+ * Keeps the locked-category behaviour the sidebar had: a locked row prompts
+ * for the PIN and leaves the selection alone, so the dialog stays open rather
+ * than closing on a category the viewer was not let into.
+ */
+@Composable
+private fun CategoryPickerDialog(
     title: String,
     categories: List<Pair<String, String>>, // id to name
     selected: String?,
-    isLocked: (String) -> Boolean = { false },
-    onLocked: (String) -> Unit = {},
-    onSelect: (String?) -> Unit,
+    isLocked: (String) -> Boolean,
+    onLocked: (String) -> Unit,
+    onPick: (String?) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    // v1.25.0 — trimmed from 230→168 dp so the poster grid has ~60 dp
-    // more width to render posters in (an extra row of posters at 118 dp
-    // adaptive cells on 1080p / 1280p).
-    Column(
-        Modifier.width(168.dp).fillMaxHeight().padding(top = 20.dp, start = 16.dp),
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(0.72f)),
+        contentAlignment = Alignment.Center,
     ) {
-        SectionTitle(title)
-        Spacer(Modifier.height(10.dp))
-        LazyColumn {
-            item {
-                SidebarRow("All", selected == null) { onSelect(null) }
-            }
-            items(categories) { (id, name) ->
-                val locked = isLocked(id)
-                SidebarRow((if (locked) "🔒 " else "") + name, selected == id) {
-                    if (locked) onLocked(id) else onSelect(id)
+        Column(
+            Modifier.widthIn(max = 420.dp).fillMaxWidth(0.9f).fillMaxHeight(0.82f)
+                .background(EnktelSurfaceHigh, RoundedCornerShape(16.dp))
+                .padding(20.dp),
+        ) {
+            SectionTitle(title)
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(Modifier.weight(1f)) {
+                item {
+                    SidebarRow("All", selected == null) { onPick(null); onDismiss() }
+                }
+                items(categories) { (id, name) ->
+                    val locked = isLocked(id)
+                    SidebarRow((if (locked) "🔒 " else "") + name, selected == id) {
+                        if (locked) {
+                            onLocked(id)
+                        } else {
+                            onPick(id)
+                            onDismiss()
+                        }
+                    }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            FocusButton("Close", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -308,8 +356,12 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
     val cellSize = when {
         shape.short -> 92.dp
         narrow -> 104.dp
-        else -> 118.dp
+        // The category list is a button now, not a column, so the grid has the
+        // whole width — the posters can be the size a television wants rather
+        // than the size left over beside a sidebar.
+        else -> 150.dp
     }
+    var showCategories by remember { mutableStateOf(false) }
 
     VodBrowseShell(graph) {
         if (narrow) {
@@ -331,26 +383,33 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
                     refreshing = vodRefreshing, onRefresh = onVodRefresh,
                 )
             }
-        } else Row(Modifier.fillMaxSize()) {
-            CategorySidebar(
+        } else Column(Modifier.fillMaxSize()) {
+            CategoryBar(
                 "Movies",
-                categories.map { it.categoryId to it.name },
-                cat,
-                isLocked = gate.isLocked,
-                onLocked = gate.prompt,
-            ) { cat = it }
-            Column(Modifier.fillMaxSize()) {
-                MoviesGrid(
-                    movies = movies, loading = loading, categories = categories, cat = cat, nav = nav,
-                    cellSize = cellSize, sort = sort, genres = genres,
-                    genreFilter = genreFilter, onGenre = { genreFilter = it },
-                    decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
-                    onSort = { scope.launch { graph.settings.setVodSort(it) } },
-                    query = query, onQuery = { query = it },
-                    refreshing = vodRefreshing, onRefresh = onVodRefresh,
-                )
-            }
+                current = categories.firstOrNull { it.categoryId == cat }?.name ?: "All",
+                onOpen = { showCategories = true },
+            )
+            MoviesGrid(
+                movies = movies, loading = loading, categories = categories, cat = cat, nav = nav,
+                cellSize = cellSize, sort = sort, genres = genres,
+                genreFilter = genreFilter, onGenre = { genreFilter = it },
+                decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
+                onSort = { scope.launch { graph.settings.setVodSort(it) } },
+                query = query, onQuery = { query = it },
+                refreshing = vodRefreshing, onRefresh = onVodRefresh,
+            )
         }
+    }
+    if (showCategories) {
+        CategoryPickerDialog(
+            title = "Movies",
+            categories = categories.map { it.categoryId to it.name },
+            selected = cat,
+            isLocked = gate.isLocked,
+            onLocked = gate.prompt,
+            onPick = { cat = it },
+            onDismiss = { showCategories = false },
+        )
     }
     gate.Dialog()
 }
@@ -607,8 +666,12 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
     val cellSize = when {
         shape.short -> 92.dp
         narrow -> 104.dp
-        else -> 118.dp
+        // The category list is a button now, not a column, so the grid has the
+        // whole width — the posters can be the size a television wants rather
+        // than the size left over beside a sidebar.
+        else -> 150.dp
     }
+    var showCategories by remember { mutableStateOf(false) }
 
     VodBrowseShell(graph) {
         if (narrow) {
@@ -630,26 +693,33 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
                     refreshing = vodRefreshing, onRefresh = onVodRefresh,
                 )
             }
-        } else Row(Modifier.fillMaxSize()) {
-            CategorySidebar(
+        } else Column(Modifier.fillMaxSize()) {
+            CategoryBar(
                 "Series",
-                categories.map { it.categoryId to it.name },
-                cat,
-                isLocked = gate.isLocked,
-                onLocked = gate.prompt,
-            ) { cat = it }
-            Column(Modifier.fillMaxSize()) {
-                SeriesGrid(
-                    series = series, loading = loading, categories = categories, cat = cat, nav = nav,
-                    cellSize = cellSize, sort = sort, genres = genres,
-                    genreFilter = genreFilter, onGenre = { genreFilter = it },
-                    decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
-                    onSort = { scope.launch { graph.settings.setVodSort(it) } },
-                    query = query, onQuery = { query = it },
-                    refreshing = vodRefreshing, onRefresh = onVodRefresh,
-                )
-            }
+                current = categories.firstOrNull { it.categoryId == cat }?.name ?: "All",
+                onOpen = { showCategories = true },
+            )
+            SeriesGrid(
+                series = series, loading = loading, categories = categories, cat = cat, nav = nav,
+                cellSize = cellSize, sort = sort, genres = genres,
+                genreFilter = genreFilter, onGenre = { genreFilter = it },
+                decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
+                onSort = { scope.launch { graph.settings.setVodSort(it) } },
+                query = query, onQuery = { query = it },
+                refreshing = vodRefreshing, onRefresh = onVodRefresh,
+            )
         }
+    }
+    if (showCategories) {
+        CategoryPickerDialog(
+            title = "Series",
+            categories = categories.map { it.categoryId to it.name },
+            selected = cat,
+            isLocked = gate.isLocked,
+            onLocked = gate.prompt,
+            onPick = { cat = it },
+            onDismiss = { showCategories = false },
+        )
     }
     gate.Dialog()
 }

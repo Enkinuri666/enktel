@@ -43,10 +43,12 @@ class DownloadBudgetTest {
     }
 
     @Test
-    fun `a line that publishes no cap keeps the long-standing four`() {
+    fun `a line that publishes no cap gets the conservative guess`() {
         // Every plain M3U line and plenty of Xtream panels report nothing.
-        // Inventing a reservation against a number nobody stated would make
-        // those lines slower than they have always been.
+        // This used to assume four. When four is over the line's real cap the
+        // surplus sockets are hung up, the adaptive throttle retires a stream
+        // per three aborts, and the download settles at one for good — so the
+        // optimistic guess cost far more than it ever won. See DEFAULT_BUDGET.
         val plan = DownloadBudget.plan(maxConnections = 0)
         assertEquals(1, plan.concurrent)
         assertEquals(DownloadBudget.DEFAULT_BUDGET, plan.streamsEach)
