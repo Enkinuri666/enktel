@@ -48,7 +48,15 @@ class MetadataEnrichmentWorker(
         val profileId = inputData.getLong(KEY_PROFILE_ID, graph.settings.activeProfileIdNow())
         if (profileId <= 0) return Result.success()
         val profile = graph.playlists.byId(profileId) ?: return Result.success()
-        if (profile.kind != "xtream") return Result.success() // Xtream only
+        // Any line with a catalogue, not only a panel. An M3U playlist carries
+        // films too — refreshM3u files every entry it recognises as VOD into
+        // the same movies table — and gating this on "xtream" meant those films
+        // kept the provider's raw title, no artwork, no plot and no IMDb rating
+        // however the viewer had signed in. Neither client needs a key the
+        // viewer has to supply: TmdbClient falls back to our keyed proxy and
+        // OmdbClient always goes through it, so this works on a fresh install
+        // with nothing configured. The queries below are LIMITed per run, so a
+        // line with nothing to enrich costs one empty query.
 
         val client = TmdbClient(graph.http, apiKey)
         // Always via our own service: OMDb has no per-viewer key to fall back
@@ -74,7 +82,7 @@ class MetadataEnrichmentWorker(
             // Panel id first (authoritative when present), then title search.
             // Most panels never publish tmdb_id, so without the fallback this
             // loop resolved nothing at all for a typical catalogue.
-            val tmdbId = lookupTmdbId(xtream, profile, "vod", m.streamId)
+            val tmdbId = (if (profile.kind == "xtream") lookupTmdbId(xtream, profile, "vod", m.streamId) else null)
                 ?: client.search(m.name, m.year, isSeries = false)
                 ?: continue
             val e = client.movie(tmdbId) ?: continue
@@ -117,7 +125,7 @@ class MetadataEnrichmentWorker(
         val series = dao.seriesNeedingEnrichment(profileId, staleBefore, SERIES_PER_RUN)
         for (s in series) {
             dao.markSeriesEnrichAttempt(s.key, System.currentTimeMillis())
-            val tmdbId = lookupTmdbId(xtream, profile, "series", s.seriesId)
+            val tmdbId = (if (profile.kind == "xtream") lookupTmdbId(xtream, profile, "series", s.seriesId) else null)
                 ?: client.search(s.name, s.year, isSeries = true)
                 ?: continue
             val e = client.series(tmdbId) ?: continue
