@@ -142,6 +142,32 @@ class EpgRepository(
         )
     }
 
+    /** What a guide sync did, when it also repaired tvg-ids along the way. */
+    data class SyncResult(val programmes: Int, val idsFixed: Int)
+
+    /**
+     * Pull the guide and, in the same pass, give any channel still without one
+     * the tvg-id this guide knows it by.
+     *
+     * The automatic form of the EPG Finder's Auto-match button, for the paths
+     * nobody presses anything on: the background refresh, and the first sync
+     * after a line is added. The order is the point — the guide is fetched
+     * first, so "has no programmes" is judged against what this guide actually
+     * carries rather than against yesterday's; and it is fetched a second time
+     * only when ids were actually changed, so the programmes land on the ids
+     * just assigned.
+     *
+     * Every step past the first is best-effort: a line whose ids cannot be
+     * improved, or a mirror that will not answer, still ends up with the guide
+     * it would have had anyway.
+     */
+    suspend fun refreshAndAutoFix(p: Profile): SyncResult = withContext(Dispatchers.IO) {
+        val first = refresh(p)
+        val fixed = runCatching { autoFillEpgIds(p) }.getOrNull()?.applied ?: 0
+        val total = if (fixed > 0) runCatching { refresh(p) }.getOrDefault(first) else first
+        SyncResult(programmes = total, idsFixed = fixed)
+    }
+
     suspend fun refresh(p: Profile): Int = withContext(Dispatchers.IO) {
         val url = xmltvUrlFor(p) ?: return@withContext 0
         val wanted = db.contentDao().channels(p.id).first()

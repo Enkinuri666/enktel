@@ -27,8 +27,11 @@ object EpgSources {
 
     private const val BASE = "https://epgshare01.online/epgshare01/epg_ripper_"
 
+    /** A file on the mirror, by its exact name between the shared prefix and suffix. */
+    private fun file(name: String): String = "$BASE$name.xml.gz"
+
     /** The per-country file for a two-letter code as the mirror names it (upper-case + "1"). */
-    private fun ripper(code: String): String = "$BASE${code.uppercase()}1.xml.gz"
+    private fun ripper(code: String): String = file("${code.uppercase()}1")
 
     /**
      * The catalogue. Only codes verified to serve a real XMLTV file are listed,
@@ -38,6 +41,15 @@ object EpgSources {
     val ALL: List<Source> = listOf(
         Source("Croatia", ripper("hr"), "hr"),
         Source("United Kingdom", ripper("uk"), "uk"),
+        // The United States is split across several files on the mirror rather
+        // than one per-country file, and a US line wants all of them: the
+        // network feeds, the local affiliates and the sports channels are three
+        // different halves of the same lineup. They all carry cc "us", which
+        // rank() lifts together.
+        Source("United States", file("US2"), "us"),
+        Source("United States - local stations", file("US_LOCALS1"), "us"),
+        Source("United States - sports", file("US_SPORTS1"), "us"),
+        Source("Australia", ripper("au"), "au"),
         Source("Germany", ripper("de"), "de"),
         Source("Italy", ripper("it"), "it"),
         Source("France", ripper("fr"), "fr"),
@@ -90,7 +102,9 @@ object EpgSources {
      * all-countries file always last.
      */
     fun rank(detected: List<String>): List<Source> {
-        val matched = detected.mapNotNull { cc -> ALL.firstOrNull { it.cc == cc } }
+        // Every source for a detected country, not just the first: the United
+        // States is three files and a US line should be offered all of them.
+        val matched = detected.flatMap { cc -> ALL.filter { it.cc == cc } }
         val rest = ALL.filter { it !in matched }
         return matched + rest
     }
