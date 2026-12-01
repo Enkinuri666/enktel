@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
@@ -185,6 +186,24 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
     val channels = filtered.orEmpty()
     // Still reading the table, or still arranging what came out of it.
     val loading = loadedChannels == null || filtered == null
+
+    // The showcase only stands in for the plain grid when the viewer has not
+    // asked for something narrower. The moment they pick a category, search,
+    // or switch to favourites/hidden/radio they have said what they want, and
+    // reels of everything else would be in the way of it.
+    val recentKeys by graph.settings.recentChannels.collectAsStateWithLifecycle(initialValue = emptyList())
+    val showcase = categoryId == ChannelFilters.ALL && query.isBlank() &&
+        !favouritesOnly && !showHidden && radioOnly != true
+    // Off the UI thread, like everything else derived from the channel list:
+    // this walks every channel twice to theme and place it, and on a large
+    // line that is not work to do between a key going down and coming up.
+    val reels by tv.enktel.app.ui.components.rememberComputed(
+        emptyList<tv.enktel.app.data.repo.ChannelReels.Reel>(),
+        channels, favouriteKeys, recentKeys, showcase,
+    ) {
+        if (!showcase) emptyList()
+        else tv.enktel.app.data.repo.ChannelReels.build(channels, favouriteKeys, recentKeys)
+    }
 
     // Now-playing titles for the visible page, one query rather than one per card.
     var nowTitles by remember { mutableStateOf<Map<String, EpgProgram>>(emptyMap()) }
@@ -360,17 +379,14 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
             modifier = Modifier.fillMaxSize(),
             enabled = isMobile,
         ) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(if (isMobile) 116.dp else 168.dp),
-            state = pos.state,
-            modifier = Modifier.fillMaxSize().tvGridFocus(pos.focusEntry),
-            contentPadding = PaddingValues(horizontal = hPad, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            itemsIndexed(channels, key = { _, ch -> ch.key }) { index, ch ->
+        val cardWidth = if (isMobile) 116.dp else 168.dp
+        // Declared once and used by both the reels and the grid: the card
+        // needs a dozen pieces of this screen's state, and writing that call
+        // out twice is how the two drift apart.
+        val cardFor: @androidx.compose.runtime.Composable (tv.enktel.app.data.db.Channel, Modifier) -> Unit =
+            { ch, cardModifier ->
                 ChannelCard(
-                    modifier = pos.anchor(index),
+                    modifier = cardModifier,
                     channel = ch,
                     favourite = ch.key in favouriteKeys,
                     isHidden = ch.key in hidden,
@@ -398,8 +414,60 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
                     },
                 )
             }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(cardWidth),
+            state = pos.state,
+            modifier = Modifier.fillMaxSize().tvGridFocus(pos.focusEntry),
+            contentPadding = PaddingValues(horizontal = hPad, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // A reel is one full-width row holding its own horizontal list.
+            // The grid stays the root — a vertical list inside a vertical list
+            // cannot be measured — and a LazyRow inside it scrolls the other
+            // way, which is fine.
+            reels.forEach { reel ->
+                item(
+                    key = "reel:${reel.title}",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        ReelHeader(reel.title, reel.channels.size)
+                        LazyRow(
+                            modifier = Modifier.tvRailFocus(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(reel.channels, key = { it.key }) { ch ->
+                                Box(Modifier.width(cardWidth)) { cardFor(ch, Modifier) }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                    }
+                }
+            }
+            if (reels.isNotEmpty()) {
+                item(key = "reel:all", span = { GridItemSpan(maxLineSpan) }) {
+                    ReelHeader("All channels", channels.size)
+                }
+            }
+            itemsIndexed(channels, key = { _, ch -> ch.key }) { index, ch ->
+                cardFor(ch, pos.anchor(index))
+            }
         }
         }
+    }
+}
+
+/** A reel's heading: what the row is, and how many are in it. */
+@Composable
+private fun ReelHeader(title: String, count: Int) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Spacer(Modifier.width(8.dp))
+        Text("$count", color = EnktelTextDim, fontSize = 12.sp)
     }
 }
 
