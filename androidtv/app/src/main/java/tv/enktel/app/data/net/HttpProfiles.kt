@@ -84,6 +84,37 @@ object HttpProfiles {
     const val STREAM_TOTAL = 24
 
     /**
+     * The fewest stream slots this profile will ever allow, however small the
+     * line's cap.
+     *
+     * Twelve is the right ceiling for a line that will carry twelve, and the
+     * wrong one for a line that sells one: the slots are what the app is
+     * willing to *ask* the panel for, and asking a one-connection panel for
+     * twelve is how an address gets throttled. So the cap narrows them — but
+     * not to one.
+     *
+     * One would deadlock. A live MPEG-TS stream is a single response with no
+     * end: the call behind it never completes while the channel is playing. A
+     * per-host limit of one means the next stream request — the channel the
+     * viewer just pressed, whose engine has not finished tearing down — waits
+     * in the dispatcher queue for a call that is not going to return, with no
+     * deadline, because a stream client deliberately sets none. Two leaves the
+     * switch somewhere to go, and is still a world away from twelve.
+     */
+    const val STREAM_PER_HOST_FLOOR = 2
+
+    /**
+     * Stream slots for a line that publishes [maxConnections].
+     *
+     * A line that publishes nothing keeps the full ceiling: most plain M3U
+     * lines publish nothing, and narrowing them on no evidence would cost
+     * Multi-View and HLS multi-track playback for the majority to no end.
+     */
+    fun streamPerHost(maxConnections: Int): Int =
+        if (maxConnections <= 0) STREAM_PER_HOST
+        else maxConnections.coerceIn(STREAM_PER_HOST_FLOOR, STREAM_PER_HOST)
+
+    /**
      * Artwork.
      *
      * A poster grid asks for thirty images at once and gets them eight at a
@@ -141,12 +172,35 @@ object HttpProfiles {
      * fallbacks and the NO_PROXY policy — a stream must differ from any other
      * request in nothing but its budget.
      */
-    fun forStreaming(base: OkHttpClient): OkHttpClient = base.newBuilder()
-        .dispatcher(dispatcher(STREAM_TOTAL, STREAM_PER_HOST))
-        .connectionPool(
-            ConnectionPool(STREAM_IDLE_CONNECTIONS, STREAM_KEEPALIVE_MIN, TimeUnit.MINUTES),
-        )
-        .build()
+    fun forStreaming(base: OkHttpClient): OkHttpClient {
+        // Built with whatever the line has published so far, then kept in step
+        // by applyLineCap: the client is built once, the profile can change.
+        val d = dispatcher(STREAM_TOTAL, streamPerHost(LineLimits.maxConnections))
+        streamDispatcher = d
+        return base.newBuilder()
+            .dispatcher(d)
+            .connectionPool(
+                ConnectionPool(STREAM_IDLE_CONNECTIONS, STREAM_KEEPALIVE_MIN, TimeUnit.MINUTES),
+            )
+            .build()
+    }
+
+    @Volatile
+    private var streamDispatcher: Dispatcher? = null
+
+    /**
+     * Narrow the stream profile to what the active line allows.
+     *
+     * Called from [LineLimits.publish], which is where the cap arrives. A
+     * `Dispatcher`'s per-host limit is a settable property re-read as each
+     * call is promoted out of the queue, so this takes effect on the next
+     * request rather than needing a new client — which matters, because
+     * replacing the client would throw away the keep-alive sockets that are
+     * the point of the profile.
+     */
+    fun applyLineCap(maxConnections: Int) {
+        streamDispatcher?.maxRequestsPerHost = streamPerHost(maxConnections)
+    }
 
     /** The client Coil draws every poster and channel logo through. */
     fun forImages(base: OkHttpClient): OkHttpClient = base.newBuilder()

@@ -16,7 +16,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Whatshot
@@ -53,6 +58,8 @@ import tv.enktel.app.ui.components.SectionHeader
 import tv.enktel.app.ui.components.StreamingBadges
 import tv.enktel.app.ui.components.StreamingPlatform
 import tv.enktel.app.ui.components.rememberScreenShape
+import tv.enktel.app.ui.components.NavSounds
+import tv.enktel.app.ui.components.tvGridFocus
 import tv.enktel.app.ui.theme.EnktelBg
 import tv.enktel.app.ui.theme.EnktelBlue
 import tv.enktel.app.ui.theme.EnktelBrandGradient
@@ -141,6 +148,10 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
     }.collectAsStateWithLifecycle(initialValue = DiscoverPlan.EMPTY)
 
     var mood: String by rememberSaveable(stateSaver = MOOD_SAVER) { mutableStateOf(Mood.ALL) }
+    // Which platform's own catalogue is open, by row id (= brand label).
+    // Saved rather than remembered so it survives a rotation, and held as the
+    // id rather than the row so it stays valid when the catalogue ticks.
+    var openPlatform: String? by rememberSaveable { mutableStateOf(null) }
     val filtered = remember(plan, mood) { plan.filteredBy(mood) }
 
     // "Continue Watching" sits above the platform grouping, because someone
@@ -153,6 +164,26 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
     val shape = rememberScreenShape()
     val padHoriz = shape.padH
     val isMobile = tv.enktel.app.BuildConfig.FLAVOR == "mobile"
+
+    // One platform open: show its catalogue instead of the overview.
+    //
+    // A whole screen rather than an expanded rail. A rail is a glance, capped
+    // at two dozen titles and scrolled sideways; "show me everything Netflix
+    // has, newest first" is a grid, and asking a horizontal rail to be one
+    // would mean thousands of titles on a single line.
+    val open = openPlatform?.let { id -> filtered.platforms.firstOrNull { it.id == id } }
+    if (open != null) {
+        PlatformCatalogue(
+            row = open,
+            padHoriz = padHoriz,
+            isMobile = isMobile,
+            onBack = { openPlatform = null },
+            onOpenTitle = { pick ->
+                nav.navigate(if (pick.isSeries) "seriesDetails/${pick.key}" else "movie/${pick.key}")
+            },
+        )
+        return
+    }
 
     Box(Modifier.fillMaxSize().background(EnktelBg)) {
         LazyColumn(
@@ -260,7 +291,6 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
                         items(filtered.freshThisWeek, key = { it.key }) { pick ->
                             PosterCard(
                                 title = pick.name, imageUrl = pick.poster,
-                                tmdbId = pick.tmdbId, isSeries = pick.isSeries,
                                 onClick = {
                                     nav.navigate(if (pick.isSeries) "seriesDetails/${pick.key}" else "movie/${pick.key}")
                                 },
@@ -283,12 +313,29 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
                     )
                 }
                 item(key = "rail-${row.id}") {
+                    // Top-aligned, and the brand tile is exactly as tall as the
+                    // artwork beside it.
+                    //
+                    // It was a fixed 158 dp centred against 210 dp posters, so
+                    // the tile floated in the middle of the rail: its top edge
+                    // began well below the posters' and its bottom ended well
+                    // above theirs, leaving the row with no shared line
+                    // anywhere. Matching the height and aligning the tops gives
+                    // the rail one edge to read along, which is the whole job
+                    // of a rail.
                     Row(
                         Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Top,
                     ) {
                         Spacer(Modifier.width(padHoriz))
-                        PlatformHero(row.brand, modifier = Modifier.size(width = if (isMobile) 180.dp else 240.dp, height = 158.dp))
+                        PlatformHero(
+                            row.brand,
+                            modifier = Modifier.size(
+                                width = if (isMobile) 180.dp else 240.dp,
+                                height = tv.enktel.app.ui.components.PosterH,
+                            ),
+                            onClick = { openPlatform = row.id },
+                        )
                         Spacer(Modifier.width(12.dp))
                         LazyRow(
                             Modifier.weight(1f),
@@ -298,8 +345,7 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
                             items(row.titles, key = { it.key }) { pick ->
                                 PosterCard(
                                     title = pick.name, imageUrl = pick.poster,
-                                    tmdbId = pick.tmdbId, isSeries = pick.isSeries,
-                                    onClick = {
+                                        onClick = {
                                         nav.navigate(if (pick.isSeries) "seriesDetails/${pick.key}" else "movie/${pick.key}")
                                     },
                                 )
@@ -372,6 +418,73 @@ private fun DiscoverHeader(
     }
 }
 
+/* ── One platform's catalogue ───────────────────────────────────────── */
+
+/**
+ * Everything one platform carries, newest release first.
+ *
+ * Reached by selecting the brand tile on the overview. The ordering is the
+ * point of the screen — [DiscoverSort] puts the most recently released film,
+ * and the series whose newest episode aired most recently, at the top — so
+ * the header says what the order is rather than leaving the viewer to infer
+ * it from a grid of posters.
+ */
+@Composable
+private fun PlatformCatalogue(
+    row: PlatformRow,
+    padHoriz: androidx.compose.ui.unit.Dp,
+    isMobile: Boolean,
+    onBack: () -> Unit,
+    onOpenTitle: (DiscoverPick) -> Unit,
+) {
+    val cell = if (isMobile) 118.dp else 150.dp
+    Box(Modifier.fillMaxSize().background(EnktelBg)) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(cell),
+            modifier = Modifier.fillMaxSize().tvGridFocus(),
+            contentPadding = PaddingValues(
+                start = padHoriz, end = padHoriz, top = 20.dp, bottom = 60.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PlatformHero(
+                            row.brand,
+                            modifier = Modifier.size(width = 150.dp, height = 84.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                row.brand.label,
+                                color = EnktelText,
+                                style = EnktelType.headline,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${row.all.size} titles · newest released first",
+                                color = EnktelTextDim,
+                                style = EnktelType.caption,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        FocusButton("Back to Discover", onClick = onBack)
+                    }
+                }
+            }
+            items(row.all, key = { it.key }) { pick ->
+                PosterCard(
+                    title = pick.name, imageUrl = pick.poster,
+                    onClick = { onOpenTitle(pick) },
+                )
+            }
+        }
+    }
+}
+
 /* ── The hero brand tile — the "logo" ──────────────────────────────── */
 
 /**
@@ -381,10 +494,31 @@ private fun DiscoverHeader(
  * Netflix's N and Prime Video's wordmark sit the same amount off the top edge.
  */
 @Composable
-internal fun PlatformHero(platform: StreamingPlatform, modifier: Modifier = Modifier) {
+internal fun PlatformHero(
+    platform: StreamingPlatform,
+    modifier: Modifier = Modifier,
+    /**
+     * Opens the platform's own catalogue. Null leaves the tile a picture —
+     * which is what it was before, and what it still is anywhere that has no
+     * catalogue behind it to open.
+     */
+    onClick: (() -> Unit)? = null,
+) {
     Box(
         modifier
             .clip(EnktelRadius.shapeLg)
+            .then(
+                if (onClick == null) {
+                    Modifier
+                } else {
+                    // `clickable` carries focusability with it, which is what
+                    // makes the tile reachable by D-pad and not only by touch.
+                    Modifier.clickable {
+                        NavSounds.open()
+                        onClick()
+                    }
+                }
+            )
             .background(platform.bg)
             .background(
                 // Subtle wash so the tile has depth — darker top-left, lighter
@@ -479,7 +613,7 @@ private val MOOD_SAVER = listSaver<String, String>(save = { listOf(it) }, restor
  * One tile in the Discover feed — a movie or an episode-root series,
  * normalised so the UI treats them the same.
  */
-internal data class DiscoverPick(
+data class DiscoverPick(
     val key: String,
     val name: String,
     val poster: String,
@@ -488,12 +622,66 @@ internal data class DiscoverPick(
     val genre: String,
     val firstSeenAt: Long,
     val isSeries: Boolean,
+    /** Release / first-air year, 0 when the catalogue never said. */
+    val year: Int = 0,
+    /** When the provider added it, ms. The last tie-break. */
+    val addedAt: Long = 0,
+    /**
+     * The day this came out, `yyyy-MM-dd`, or blank until enrichment finds
+     * one. For a series this is the most recent episode's air date where TMDB
+     * has it, falling back to the first-air date — "latest aired" means the
+     * newest episode, not the pilot.
+     */
+    val airedOn: String = "",
 )
+
+/**
+ * Ordering a platform's catalogue by how recently it came out.
+ *
+ * ### Why not just the year
+ *
+ * [DiscoverPick.airedOn] is a real date from TMDB — a film's release date, a
+ * series' most recent episode — and it leads, because a year ties almost
+ * everything: on a large platform most of the rail shares one, and the
+ * ordering within it would be arbitrary.
+ *
+ * ISO dates compare correctly as plain strings, so there is no parsing here
+ * and no timezone to get wrong. A release date is a calendar day, not an
+ * instant.
+ *
+ * The year is the fallback for anything enrichment has not reached yet, and
+ * the provider's own dates break the last ties. Titles with neither sort
+ * last: a blank date and a zero year are the catalogue declining to say, and
+ * treating that as year zero would hand those titles the top of the screen,
+ * which is the one place a title nobody can date does not belong.
+ */
+object DiscoverSort {
+
+    fun newestFirst(picks: List<DiscoverPick>): List<DiscoverPick> =
+        picks.sortedWith(
+            // "" sorts below every real yyyy-MM-dd, which descending puts
+            // last — where an undated title belongs.
+            compareByDescending<DiscoverPick> { it.airedOn }
+                .thenByDescending { it.year }
+                .thenByDescending { it.addedAt }
+                .thenByDescending { it.firstSeenAt }
+                // Stable and readable when a platform's whole catalogue
+                // carries no dates at all.
+                .thenBy { it.name.lowercase() },
+        )
+}
 
 internal data class PlatformRow(
     val id: String,
     val brand: StreamingPlatform,
+    /** The rail's slice — capped, because a rail is a glance. */
     val titles: List<DiscoverPick>,
+    /**
+     * Everything this platform carries, newest release first. What the screen
+     * shows once the viewer selects the platform and wants the catalogue
+     * rather than the glance.
+     */
+    val all: List<DiscoverPick> = titles,
 )
 
 internal data class DiscoverPlan(
@@ -523,7 +711,10 @@ internal data class DiscoverPlan(
         val fresh = freshThisWeek.filter(::keep)
         val plats = platforms.mapNotNull { row ->
             val kept = row.titles.filter(::keep)
-            if (kept.isEmpty()) null else row.copy(titles = kept)
+            // `all` is what the platform screen reads, so it has to narrow
+            // with the rail — otherwise picking a platform under a mood would
+            // quietly show the titles the mood just excluded.
+            if (kept.isEmpty()) null else row.copy(titles = kept, all = row.all.filter(::keep))
         }
         val all = allPicks.filter(::keep)
         return DiscoverPlan(plats, fresh, all)
@@ -561,6 +752,9 @@ internal data class DiscoverPlan(
                     tmdbId = m.tmdbId, rating = m.rating, genre = m.genre,
                     firstSeenAt = if (m.firstSeenAt > 0) m.firstSeenAt else m.addedAt * 1000L,
                     isSeries = false,
+                    year = m.year,
+                    addedAt = m.addedAt * 1000L,
+                    airedOn = m.releaseDate,
                 )
                 tagged += Tagged(pick, StreamingBadges.detect(catName))
             }
@@ -571,6 +765,14 @@ internal data class DiscoverPlan(
                     tmdbId = s.tmdbId, rating = s.rating, genre = s.genre,
                     firstSeenAt = if (s.firstSeenAt > 0) s.firstSeenAt else 0L,
                     isSeries = true,
+                    year = s.year,
+                    // Series carry no provider timestamp, so the date this
+                    // line first saw them is the only one there is.
+                    addedAt = s.firstSeenAt,
+                    // The newest episode's air date is what "latest aired"
+                    // asks for; the first-air date is the fallback for a
+                    // series TMDB never gave a last-air date.
+                    airedOn = s.lastAirDate.ifBlank { s.releaseDate },
                 )
                 tagged += Tagged(pick, StreamingBadges.detect(catName))
             }
@@ -584,12 +786,16 @@ internal data class DiscoverPlan(
             val platforms = byPlatform.entries
                 .map { (_, items) ->
                     val brand = items.first().platform!!
+                    // Newest release first, both in the rail and behind it.
+                    // The rail used to lead with whatever this line saw most
+                    // recently, which is a fact about the provider's import
+                    // rather than about the titles.
+                    val ordered = DiscoverSort.newestFirst(items.map { it.pick })
                     PlatformRow(
                         id = brand.label,
                         brand = brand,
-                        titles = items.map { it.pick }
-                            .sortedByDescending { it.firstSeenAt }
-                            .take(MAX_PER_PLATFORM),
+                        titles = ordered.take(MAX_PER_PLATFORM),
+                        all = ordered,
                     )
                 }
                 .sortedByDescending { it.titles.size }

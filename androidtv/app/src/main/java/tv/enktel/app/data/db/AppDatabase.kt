@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DownloadEntry::class, UserList::class, UserListItem::class,
         MovieFts::class, SeriesFts::class,
     ],
-    version = 20, // v20 records what kind of programme each EPG entry is
+    version = 21, // v21 stores real release and last-air dates on films and series
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -342,6 +342,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Real dates, not just the year.
+                //
+                // Discover can now order a platform's catalogue by what came
+                // out most recently, and a year is too coarse to do it with:
+                // everything released in the same year ties, which on a large
+                // platform is most of the rail. `last_air_date` is the one
+                // that answers "latest aired" for a returning series.
+                //
+                // Blank on every existing row, which reads as "not enriched
+                // yet" — the same thing a blank means on a freshly synced
+                // catalogue. MetadataEnrichmentWorker fills them in on its own
+                // schedule, so nothing has to ask the viewer to do anything.
+                db.execSQL("ALTER TABLE movies ADD COLUMN releaseDate TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE series ADD COLUMN releaseDate TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE series ADD COLUMN lastAirDate TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         private val MIGRATION_19_20 = object : Migration(19, 20) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // What kind of programme this is, from the guide's <category>
@@ -364,6 +384,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
                     MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
                     MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
+                    MIGRATION_20_21,
                 )
                 // Last resort only. Anything that reaches this line has lost the
                 // user's profiles, favourites, watch progress, recordings and

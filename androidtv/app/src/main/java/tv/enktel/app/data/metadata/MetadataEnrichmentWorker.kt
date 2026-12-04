@@ -102,6 +102,7 @@ class MetadataEnrichmentWorker(
                 poster = TmdbImages.poster(e.posterPath),
                 backdrop = TmdbImages.backdrop(e.backdropPath),
                 runtimeMins = e.runtimeMinutes,
+                releaseDate = e.releaseDate,
                 now = System.currentTimeMillis(),
             )
             applyImdb(omdb, e.imdbId, m.imdbRating) { id, rating, votes ->
@@ -145,6 +146,8 @@ class MetadataEnrichmentWorker(
                 poster = TmdbImages.poster(e.posterPath),
                 backdrop = TmdbImages.backdrop(e.backdropPath),
                 runtimeMins = e.runtimeMinutes,
+                releaseDate = e.releaseDate,
+                lastAirDate = e.lastAirDate,
                 now = System.currentTimeMillis(),
             )
             applyImdb(omdb, e.imdbId, s.imdbRating) { id, rating, votes ->

@@ -95,6 +95,27 @@ class TmdbClient(
         val directors: List<String>,
         val keywords: List<String>,
         val releaseYear: Int,
+        /**
+         * The full release date — `release_date` for a film, `first_air_date`
+         * for a series — as TMDB's `yyyy-MM-dd`, or blank when TMDB has none.
+         *
+         * Kept as the text TMDB sent rather than parsed to an epoch. ISO dates
+         * sort correctly as strings, a blank sorts below every real date, and
+         * there is no timezone to get wrong: a release date is a calendar day,
+         * not an instant.
+         */
+        val releaseDate: String = "",
+        /**
+         * For a series, `last_air_date`: the day its most recent episode went
+         * out. Blank for films, and for a series TMDB has never dated.
+         *
+         * This is the only "latest aired" signal available without fetching
+         * every episode of every series on the line, and it is the one that
+         * actually answers the question for a returning show — the first-air
+         * date of a series that has run for ten years says nothing about
+         * whether it aired last week.
+         */
+        val lastAirDate: String = "",
         val runtimeMinutes: Int,
         val backdropPath: String,
         val posterPath: String,
@@ -310,8 +331,10 @@ class TmdbClient(
 
         // TMDB ships different date fields depending on movie vs. tv.
         val dateField = if (isSeries) "first_air_date" else "release_date"
-        val year = json.str(dateField).orEmpty()
-            .take(4).toIntOrNull() ?: 0
+        val releaseDate = json.str(dateField).orEmpty()
+        val year = releaseDate.take(4).toIntOrNull() ?: 0
+        // Only a series has one, and only a series needs one.
+        val lastAirDate = if (isSeries) json.str("last_air_date").orEmpty() else ""
 
         val runtime = when {
             isSeries -> json.get("episode_run_time").arr()?.firstOrNull()?.let {
@@ -330,6 +353,8 @@ class TmdbClient(
             directors = directors,
             keywords = keywords,
             releaseYear = year,
+            releaseDate = releaseDate,
+            lastAirDate = lastAirDate,
             runtimeMinutes = runtime,
             backdropPath = json.str("backdrop_path").orEmpty(),
             posterPath = json.str("poster_path").orEmpty(),

@@ -419,6 +419,21 @@ fun TvTextField(
     }
 }
 
+/**
+ * The poster card's artwork size, named because other rails have to match it.
+ *
+ * Discover sets a platform's brand tile to [PosterH] so the tile and the
+ * posters beside it share a top and a bottom edge; when this was a bare 210
+ * written in two files they drifted, and the tile floated in the middle of
+ * the rail with no edge lining up anywhere.
+ */
+val PosterW = 150.dp
+val PosterH = 210.dp
+
+/** The same, for the landscape card [PosterCard] draws when `wide` is set. */
+val PosterWideW = 240.dp
+val PosterWideH = 135.dp
+
 @Composable
 fun PosterCard(
     title: String,
@@ -427,10 +442,6 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     subtitle: String = "",
     wide: Boolean = false,
-    /** TMDB id, when the catalogue row has been enriched. Non-zero opts this
-     *  card into the hover auto-trailer; 0 leaves it a plain poster. */
-    tmdbId: Long = 0,
-    isSeries: Boolean = false,
     /**
      * 1-based position in a ranked rail (Trending, Top Rated, Top Picks).
      * Non-zero draws the outlined numeral; 0 leaves the artwork alone.
@@ -449,8 +460,8 @@ fun PosterCard(
      */
     platformHint: String = "",
 ) {
-    val w = if (wide) 240.dp else 150.dp
-    val h = if (wide) 135.dp else 210.dp
+    val w = if (wide) PosterWideW else PosterW
+    val h = if (wide) PosterWideH else PosterH
     var focused by remember { mutableStateOf(false) }
     // v1.28.0 — report focus + poster URL to the enclosing FocusedPosterState
     // (if provided), so the AmbilightGlow backdrop can crossfade to whichever
@@ -508,7 +519,7 @@ fun PosterCard(
             val wasFocused = focused
             focused = it.isFocused
             if (!wasFocused && it.isFocused) NavSounds.click()
-            focusedPoster?.report(it.isFocused, imageUrl, tmdbId, isSeries, title)
+            focusedPoster?.report(it.isFocused, imageUrl)
         },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
         colors = ClickableSurfaceDefaults.colors(

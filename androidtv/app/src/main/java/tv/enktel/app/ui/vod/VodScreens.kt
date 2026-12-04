@@ -269,14 +269,13 @@ private fun SidebarRow(text: String, selected: Boolean, onClick: () -> Unit) {
  * Installs the [tv.enktel.app.ui.components.FocusedPosterState] every
  * [PosterCard] reports into, then layers, back to front:
  *   1. the Ambilight colour wash pulled from the focused poster,
- *   2. the hover auto-trailer for that poster once focus settles,
- *   3. the grid itself.
+ *   2. the grid itself.
  *
- * Both backdrop layers sit below the content in Z order and take no input, so
- * D-pad focus and touch behave exactly as they did before.
+ * The backdrop sits below the content in Z order and takes no input, so D-pad
+ * focus and touch behave exactly as they did before.
  */
 @Composable
-private fun VodBrowseShell(graph: AppGraph, content: @Composable () -> Unit) {
+private fun VodBrowseShell(content: @Composable () -> Unit) {
     val focusedPoster = tv.enktel.app.ui.components.rememberFocusedPosterState()
     androidx.compose.runtime.CompositionLocalProvider(
         tv.enktel.app.ui.components.LocalFocusedPoster provides focusedPoster,
@@ -286,7 +285,6 @@ private fun VodBrowseShell(graph: AppGraph, content: @Composable () -> Unit) {
                 imageUrl = focusedPoster.currentUrl,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
-            tv.enktel.app.ui.components.AutoTrailerLayer(graph)
             content()
         }
     }
@@ -367,7 +365,7 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
     var showCategories by remember { mutableStateOf(false) }
     val gridEntry = remember { FocusRequester() }
 
-    VodBrowseShell(graph) {
+    VodBrowseShell {
         val contentReady = !loading && movies.isNotEmpty()
         if (narrow) {
             Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
@@ -514,8 +512,6 @@ private fun MoviesGrid(
                         modifier = pos.anchor(index + heroSlots),
                         // Enriched rows carry a TMDB id, which is all the hover
                         // auto-trailer needs to find the clip.
-                        tmdbId = m.tmdbId,
-                        isSeries = false,
                     )
                 }
             }
@@ -612,8 +608,6 @@ private fun SeriesGrid(
                             if (s.rating > 0) { if (isNotEmpty()) append(" · "); append("★ ${"%.1f".format(s.rating)}") }
                         },
                         onClick = { nav.navigate("seriesDetails/${s.key}") },
-                        tmdbId = s.tmdbId,
-                        isSeries = true,
                     )
                 }
             }
@@ -683,7 +677,7 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
     var showCategories by remember { mutableStateOf(false) }
     val gridEntry = remember { FocusRequester() }
 
-    VodBrowseShell(graph) {
+    VodBrowseShell {
         val contentReady = !loading && series.isNotEmpty()
         if (narrow) {
             Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {

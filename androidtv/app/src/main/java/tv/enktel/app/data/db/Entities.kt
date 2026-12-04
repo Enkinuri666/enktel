@@ -167,6 +167,16 @@ data class Movie(
     val tmdbId: Long = 0,
     /** Comma-separated production studios (e.g. "Warner Bros.,Legendary"). */
     val studios: String = "",
+    /**
+     * The day this was released, as TMDB's `yyyy-MM-dd`, or blank until
+     * enrichment has run and found one.
+     *
+     * [year] is kept beside it rather than derived from it because the
+     * catalogue itself often supplies a year when TMDB supplies nothing at
+     * all, and a screen that sorts or filters by year should not lose those
+     * titles to an empty date column.
+     */
+    val releaseDate: String = "",
     /** Comma-separated lowercased normalised keywords + tags — used by the
      *  themed home rails (The Phenomenon, Deep Dive Documentaries, etc.) and
      *  by the advanced search. */
@@ -232,6 +242,17 @@ data class Series(
     val tmdbId: Long = 0,
     val studios: String = "",
     val tags: String = "",
+    /** See [Movie.releaseDate]. For a series this is TMDB's `first_air_date`. */
+    val releaseDate: String = "",
+    /**
+     * The day the series' most recent episode aired, TMDB's `last_air_date`,
+     * or blank when TMDB has none.
+     *
+     * The field that makes "latest aired" answerable for a returning series.
+     * [releaseDate] is when it began, which for a show in its tenth season
+     * says nothing about whether a new episode went out last week.
+     */
+    val lastAirDate: String = "",
     val enrichedAt: Long = 0,
     /** See [Movie.backdrop]. */
     val backdrop: String = "",

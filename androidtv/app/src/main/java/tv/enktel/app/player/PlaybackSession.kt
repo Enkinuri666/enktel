@@ -274,6 +274,8 @@ class PlaybackSession(
         created.setDialogueBoost(c.dialogueBoost)
         tv.enktel.app.voice.ActivePlayerRef.register(created.player)
         engineRef = created
+        // The line now has one of its sessions spoken for. See LineLimits.
+        tv.enktel.app.data.net.LineLimits.publishPlayback(true)
         attachMediaSession(created)
         return created
     }
@@ -405,6 +407,7 @@ class PlaybackSession(
             it.release()
         }
         engineRef = null
+        tv.enktel.app.data.net.LineLimits.publishPlayback(false)
     }
 
     /**

@@ -12,10 +12,10 @@ import androidx.core.net.toUri
  *
  * ## Why the trailers showed a grey "Unsupported" box
  *
- * Both embeds — the full-screen [tv.enktel.app.ui.screens.TrailerScreen] and
- * the hover preview in [AutoTrailerLayer] — built their own `WebView` and
- * configured it by hand, and both were missing the same things. Two of those
- * are not optional:
+ * Both embeds of the day — the full-screen
+ * [tv.enktel.app.ui.screens.TrailerScreen] and a hover preview since removed —
+ * built their own `WebView` and configured it by hand, and both were missing
+ * the same things. Two of those are not optional:
  *
  *  - **No `WebChromeClient`.** This is the one that actually stops video.
  *    Android's `WebView` will happily render a page containing `<video>` and
