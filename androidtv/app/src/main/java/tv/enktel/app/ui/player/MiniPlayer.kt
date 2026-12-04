@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -53,13 +52,63 @@ import tv.enktel.app.ui.theme.EnktelTextDim
 enum class DockCorner { TOP_START, TOP_END, BOTTOM_START, BOTTOM_END }
 
 /**
+ * Which side and end of the screen a [DockCorner] means, and how wide the
+ * window is — the arithmetic the host needs to reserve the dock's column.
+ *
+ * Pure, and separate from the composable, because the host in `MainNav` has
+ * to lay out the same window the composable draws. Two places computing a
+ * width from a size step is exactly how they drift apart.
+ */
+object DockPlacement {
+
+    fun atStart(corner: DockCorner): Boolean =
+        corner == DockCorner.TOP_START || corner == DockCorner.BOTTOM_START
+
+    fun atBottom(corner: DockCorner): Boolean =
+        corner == DockCorner.BOTTOM_START || corner == DockCorner.BOTTOM_END
+
+    /**
+     * Sized against the shortest edge so the window is a consistent fraction
+     * of the display rather than a fixed dp that swamps a phone in portrait
+     * and vanishes on a 55" panel.
+     *
+     * Clamped at both ends: below 150 dp the transport row cannot be read,
+     * and above 420 dp the window starts eating the screen it is meant to sit
+     * beside — which matters more now that it takes real space rather than
+     * floating over it.
+     */
+    fun widthDp(sizeStep: Int, shortestDp: Float): Float = when (sizeStep) {
+        0 -> shortestDp * 0.34f
+        2 -> shortestDp * 0.62f
+        else -> shortestDp * 0.46f
+    }.coerceIn(150f, 420f)
+}
+
+/**
  * The docked mini window: playback that keeps going while the user browses
  * downloads, the guide, Movies, the Sports Hub — anything.
  *
- * Deliberately drawn as an overlay in `MainNav` rather than inside any screen.
- * It has to survive the NavHost swapping destinations underneath it, which is
- * the entire point of the feature, and a composable that lives inside a
- * destination cannot do that.
+ * Hosted in `MainNav`, beside the shell rather than inside any screen. It has
+ * to survive the NavHost swapping destinations, which is the entire point of
+ * the feature, and a composable that lives inside a destination cannot do
+ * that.
+ *
+ * ### Beside the screen, not on top of it
+ *
+ * > Make the player be embedded into the screen instead of displaying over it
+ *
+ * It used to be an overlay: `Modifier.align(corner)` inside a Box stacked on
+ * the shell, floating above whatever was underneath. On a television that put
+ * a video window over live content — on Discover it covered the end of the
+ * mood chips, so the last genre could not be read or reached, and it crowded
+ * the Surprise me button. Nothing below it could know it was there, so no
+ * screen could lay itself out around it, and every screen would have had to.
+ *
+ * It now takes a column of real width in `MainNav`, and the shell is measured
+ * against what is left. Nothing is covered because nothing overlaps, and no
+ * screen needs to know the dock exists. [corner] still chooses the side and
+ * whether the window sits at the top or the bottom of that column; the host
+ * places it, so this composable no longer positions itself.
  *
  * ### Touch vs. D-pad
  *
@@ -73,7 +122,7 @@ enum class DockCorner { TOP_START, TOP_END, BOTTOM_START, BOTTOM_END }
  */
 @UnstableApi
 @Composable
-fun BoxScope.MiniPlayer(
+fun MiniPlayer(
     session: PlaybackSession,
     now: PlaybackSession.NowPlaying,
     /** True on phone/tablet builds — enables touch affordances. */
@@ -84,8 +133,6 @@ fun BoxScope.MiniPlayer(
     onCornerChange: (DockCorner) -> Unit,
     onExpand: () -> Unit,
     onClose: () -> Unit,
-    /** Extra bottom inset so the window clears the mobile tab bar. */
-    bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val engine = session.engineOrNull() ?: return
     // Sized against the shortest edge so the window is a consistent fraction of
@@ -98,11 +145,7 @@ fun BoxScope.MiniPlayer(
     // hung off the bottom of it. See ScreenShape.
     val shape = tv.enktel.app.ui.components.rememberScreenShape()
     val shortestDp = minOf(shape.widthDp, shape.heightDp)
-    val widthDp = when (sizeStep) {
-        0 -> shortestDp * 0.34f
-        2 -> shortestDp * 0.62f
-        else -> shortestDp * 0.46f
-    }.coerceIn(150f, 420f).dp
+    val widthDp = DockPlacement.widthDp(sizeStep, shortestDp).dp
 
     var playing by remember { mutableStateOf(true) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -135,21 +178,10 @@ fun BoxScope.MiniPlayer(
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
 
-    val alignment = when (corner) {
-        DockCorner.TOP_START -> Alignment.TopStart
-        DockCorner.TOP_END -> Alignment.TopEnd
-        DockCorner.BOTTOM_START -> Alignment.BottomStart
-        DockCorner.BOTTOM_END -> Alignment.BottomEnd
-    }
-    val atBottom = corner == DockCorner.BOTTOM_START || corner == DockCorner.BOTTOM_END
+    val atBottom = DockPlacement.atBottom(corner)
 
     Column(
         Modifier
-            .align(alignment)
-            .padding(
-                start = 12.dp, end = 12.dp, top = 12.dp,
-                bottom = 12.dp + if (atBottom) bottomInset else 0.dp,
-            )
             .width(widthDp)
             .clip(RoundedCornerShape(12.dp))
             .background(EnktelSurfaceHigh)

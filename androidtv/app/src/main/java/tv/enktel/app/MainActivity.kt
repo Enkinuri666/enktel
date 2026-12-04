@@ -10,6 +10,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +43,7 @@ import tv.enktel.app.ui.live.LivePlayerScreen
 import tv.enktel.app.ui.multi.MultiViewScreen
 import tv.enktel.app.ui.player.DockCorner
 import tv.enktel.app.ui.player.MiniPlayer
+import tv.enktel.app.ui.player.DockPlacement
 import tv.enktel.app.ui.screens.CatchupScreen
 import tv.enktel.app.ui.screens.HomeScreen
 import tv.enktel.app.ui.screens.OnboardingScreen
@@ -1401,25 +1406,59 @@ private fun MainNav(
     // The overlay now confines the D-pad itself (see FirstRunTour), which is
     // where that responsibility belongs: a component governing its own input
     // rather than reaching across the app to switch off everyone else's.
-    Box(Modifier.fillMaxSize()) {
-        shell()
-        val np = nowPlaying
-        if (docked && np != null) {
-            MiniPlayer(
-                session = graph.playback,
-                now = np,
-                interactive = isMobileShell,
-                sizeStep = dockSizeStep,
-                corner = runCatching {
-                    DockCorner.valueOf(dockCornerName)
-                }.getOrDefault(DockCorner.BOTTOM_END),
-                onCornerChange = { c: DockCorner -> scope.launch { graph.settings.setDockCorner(c.name) } },
-                onExpand = expandDock,
-                onClose = { graph.playback.stop() },
-                // Clear the mobile tab bar rather than sitting behind it.
-                bottomInset = if (isMobileShell) 78.dp else 0.dp,
-            )
+    // The docked window sits *beside* the shell, not on top of it.
+    //
+    // It used to be the second child of a Box, floating over whatever screen
+    // was underneath. On Discover that meant a video window across the end of
+    // the mood chips — the last genre unreadable and unreachable — and no
+    // screen could lay itself out around it, because nothing below the
+    // overlay could know it was there.
+    //
+    // Giving it a column of its own means the shell is measured against the
+    // width that is actually left, so nothing is covered, and no screen has
+    // to learn about the dock to stay out of its way. The dock still lives
+    // out here rather than inside the NavHost, which is what lets playback
+    // survive a change of destination.
+    val np = nowPlaying
+    if (docked && np != null) {
+        val corner = runCatching {
+            DockCorner.valueOf(dockCornerName)
+        }.getOrDefault(DockCorner.BOTTOM_END)
+        val dock: @Composable () -> Unit = {
+            Column(
+                Modifier
+                    .fillMaxHeight()
+                    .padding(
+                        start = 12.dp, end = 12.dp, top = 12.dp,
+                        // Clear the mobile tab bar rather than sitting behind it.
+                        bottom = 12.dp + if (isMobileShell) 78.dp else 0.dp,
+                    ),
+                // The corner picks the end of the column as well as the side.
+                verticalArrangement = if (DockPlacement.atBottom(corner)) {
+                    Arrangement.Bottom
+                } else {
+                    Arrangement.Top
+                },
+            ) {
+                MiniPlayer(
+                    session = graph.playback,
+                    now = np,
+                    interactive = isMobileShell,
+                    sizeStep = dockSizeStep,
+                    corner = corner,
+                    onCornerChange = { c: DockCorner -> scope.launch { graph.settings.setDockCorner(c.name) } },
+                    onExpand = expandDock,
+                    onClose = { graph.playback.stop() },
+                )
+            }
         }
+        Row(Modifier.fillMaxSize()) {
+            if (DockPlacement.atStart(corner)) dock()
+            Box(Modifier.weight(1f).fillMaxHeight()) { shell() }
+            if (!DockPlacement.atStart(corner)) dock()
+        }
+    } else {
+        Box(Modifier.fillMaxSize()) { shell() }
     }
 
     // The tour waits for the welcome video — stacking a coach-mark overlay on

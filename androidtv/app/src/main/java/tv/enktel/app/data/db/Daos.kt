@@ -91,13 +91,28 @@ interface ContentDao {
 
     // ---- v1.20.0 metadata enrichment + themed home rails -------------------
 
-    /** Movies that either have no TMDB enrichment yet (enrichedAt == 0) OR
-     *  whose last enrichment is older than [staleBefore]. Ordered by most
-     *  recently added so the freshest content gets enriched first. */
-    @Query("SELECT * FROM movies WHERE profileId = :profileId AND (enrichedAt = 0 OR enrichedAt < :staleBefore) ORDER BY addedAt DESC LIMIT :n")
+    /**
+     * Movies that have no TMDB enrichment yet (enrichedAt == 0), whose last
+     * enrichment is older than [staleBefore], or which were enriched before
+     * there was a `releaseDate` column to fill. Ordered by most recently added
+     * so the freshest content gets enriched first.
+     *
+     * That third case is what gets the new column populated on a catalogue
+     * that is already enriched. Without it an existing library would wait out
+     * the full staleness window — weeks — before Discover could order a
+     * platform by release date, and until then the screen would quietly fall
+     * back to the year for every title on the line.
+     *
+     * Restricted to rows that resolved a TMDB id, because a row that never
+     * resolved one has no date to fetch; retrying those is the staleness
+     * window's job, not this clause's.
+     */
+    @Query("SELECT * FROM movies WHERE profileId = :profileId AND (enrichedAt = 0 OR enrichedAt < :staleBefore OR (tmdbId != 0 AND releaseDate = '')) ORDER BY addedAt DESC LIMIT :n")
     suspend fun moviesNeedingEnrichment(profileId: Long, staleBefore: Long, n: Int): List<Movie>
 
-    @Query("SELECT * FROM series WHERE profileId = :profileId AND (enrichedAt = 0 OR enrichedAt < :staleBefore) ORDER BY name LIMIT :n")
+    /** See [moviesNeedingEnrichment]; `lastAirDate` is the series equivalent
+     *  of the missing-column case, and the one "latest aired" depends on. */
+    @Query("SELECT * FROM series WHERE profileId = :profileId AND (enrichedAt = 0 OR enrichedAt < :staleBefore OR (tmdbId != 0 AND lastAirDate = '')) ORDER BY name LIMIT :n")
     suspend fun seriesNeedingEnrichment(profileId: Long, staleBefore: Long, n: Int): List<Series>
 
     /** Themed-rail lookup — matches a comma-separated tags/keywords column
@@ -236,11 +251,13 @@ interface ContentDao {
              poster = CASE WHEN poster != '' THEN poster ELSE :poster END,
              backdrop = CASE WHEN :backdrop != '' THEN :backdrop ELSE backdrop END,
              runtimeMins = CASE WHEN :runtimeMins > 0 THEN :runtimeMins ELSE runtimeMins END,
+             releaseDate = CASE WHEN :releaseDate != '' THEN :releaseDate ELSE releaseDate END,
              enrichedAt = :now WHERE key = :key""")
     suspend fun enrichMovie(
         key: String, tmdbId: Long, studios: String, tags: String,
         genre: String, year: Int, cast: String, director: String,
-        plot: String, poster: String, backdrop: String, runtimeMins: Int, now: Long,
+        plot: String, poster: String, backdrop: String, runtimeMins: Int,
+        releaseDate: String, now: Long,
     )
 
     @Query("""UPDATE series SET tmdbId = :tmdbId, studios = :studios, tags = :tags,
@@ -249,11 +266,14 @@ interface ContentDao {
              poster = CASE WHEN poster != '' THEN poster ELSE :poster END,
              backdrop = CASE WHEN :backdrop != '' THEN :backdrop ELSE backdrop END,
              runtimeMins = CASE WHEN :runtimeMins > 0 THEN :runtimeMins ELSE runtimeMins END,
+             releaseDate = CASE WHEN :releaseDate != '' THEN :releaseDate ELSE releaseDate END,
+             lastAirDate = CASE WHEN :lastAirDate != '' THEN :lastAirDate ELSE lastAirDate END,
              enrichedAt = :now WHERE key = :key""")
     suspend fun enrichSeries(
         key: String, tmdbId: Long, studios: String, tags: String,
         genre: String, year: Int, cast: String, director: String,
-        plot: String, poster: String, backdrop: String, runtimeMins: Int, now: Long,
+        plot: String, poster: String, backdrop: String, runtimeMins: Int,
+        releaseDate: String, lastAirDate: String, now: Long,
     )
 
     /**
