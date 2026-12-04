@@ -144,7 +144,9 @@ fun MiniPlayer(
     // so a docked player in a half-height pane was sized for the full one and
     // hung off the bottom of it. See ScreenShape.
     val shape = tv.enktel.app.ui.components.rememberScreenShape()
-    val shortestDp = minOf(shape.widthDp, shape.heightDp)
+    // ScreenShape measures in whole dp, so this is an Int; DockPlacement takes
+    // the fraction of it and returns a Float.
+    val shortestDp = minOf(shape.widthDp, shape.heightDp).toFloat()
     val widthDp = DockPlacement.widthDp(sizeStep, shortestDp).dp
 
     var playing by remember { mutableStateOf(true) }
