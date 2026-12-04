@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -493,6 +494,7 @@ class DownloadHub(
      *   QUEUED, so [pump] can move on.
      */
     private suspend fun startParallel(entry: DownloadEntry, streams: Int): Boolean {
+        val ua = userAgentFor(entry.profileId)
         val folderUri = settings.downloadFolderUriNow()
         val useSaf = folderUri.isNotBlank() && folderUri.startsWith("content://")
 
@@ -505,7 +507,7 @@ class DownloadHub(
                 ?.takeIf { it.canWrite() }
             if (existing != null) {
                 dao.upsert(entry.copy(status = "RUNNING", engine = "parallel", errorMessage = ""))
-                launchParallel(entry, ParallelDownloader.Target.SafTarget(app, existing), entry.resumeState, streams)
+                launchParallel(entry, ParallelDownloader.Target.SafTarget(app, existing), entry.resumeState, streams, ua)
                 return true
             }
             val tree = runCatching { DocumentFile.fromTreeUri(app, folderUri.toUri()) }.getOrNull()
@@ -525,7 +527,7 @@ class DownloadHub(
                     filePath = doc.uri.toString(), resumeState = "",
                 ),
             )
-            launchParallel(entry, ParallelDownloader.Target.SafTarget(app, doc), "", streams)
+            launchParallel(entry, ParallelDownloader.Target.SafTarget(app, doc), "", streams, ua)
             return true
         }
 
@@ -541,7 +543,7 @@ class DownloadHub(
                 filePath = outFile.absolutePath,
             ),
         )
-        launchParallel(entry, ParallelDownloader.Target.FileTarget(outFile), state, streams)
+        launchParallel(entry, ParallelDownloader.Target.FileTarget(outFile), state, streams, ua)
         return true
     }
 
@@ -592,6 +594,31 @@ class DownloadHub(
      * turns out to be stricter than advertised.
      */
     /** The line's published connection cap, or 0 when it publishes none. */
+    /**
+     * The client this line's downloads should present as.
+     *
+     * Downloads used to send [tv.enktel.app.DEFAULT_UA] flat, which quietly
+     * made the per-profile User-Agent a playback-only setting: the app-wide
+     * interceptor only fills a *blank* header, and the downloader sets an
+     * explicit one on every range request, so the viewer's choice was
+     * overwritten before it left the building.
+     *
+     * That matters beyond a 403. A panel that shapes by User-Agent gives its
+     * known players the full rate and throttles everything else, so a viewer
+     * who had already set the agent that fixed their playback was still
+     * downloading at the throttled rate and had no way to tell.
+     *
+     * Same order as everywhere else — provider, then device-wide, then the app
+     * default. See [tv.enktel.app.data.net.UserAgents].
+     */
+    private suspend fun userAgentFor(profileId: Long): String =
+        tv.enktel.app.data.net.UserAgents.effective(
+            profile = runCatching { profiles.byId(profileId)?.userAgent.orEmpty() }
+                .getOrDefault(""),
+            global = runCatching { settings.customUserAgent.first() }.getOrDefault(""),
+            default = UA,
+        )
+
     private suspend fun maxConnectionsFor(profileId: Long): Int =
         try { profiles.byId(profileId)?.maxConnections ?: 0 } catch (_: Throwable) { 0 }
 
@@ -601,13 +628,15 @@ class DownloadHub(
         resumeState: String = "",
         /** Range workers this download may open — its share of the line. */
         streams: Int,
+        /** What this line's panel should see us as. See [userAgentFor]. */
+        userAgent: String,
     ) {
         val id = entry.id
         scope.launch {
         val handle = parallel.start(
             url = entry.sourceUrl,
             target = target,
-            userAgent = UA,
+            userAgent = userAgent,
             maxStreams = streams,
             resumeState = resumeState,
             onProgress = { downloaded, total, state ->

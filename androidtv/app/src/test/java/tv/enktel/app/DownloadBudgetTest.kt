@@ -170,6 +170,66 @@ class DownloadBudgetTest {
     }
 
     /**
+     * The widening that does not cost a socket.
+     *
+     * Everything else here counts sockets, because that is what a panel sells
+     * and refuses. HTTP/2 carries every concurrent request to a host over one
+     * TCP connection, so the count stops being the same thing — and a
+     * one-connection line, otherwise pinned to a single worker at whatever
+     * rate that socket is shaped to, can run four range requests inside the
+     * one connection it was sold.
+     */
+    @Test
+    fun `http2 widens a one-connection line without taking a second socket`() {
+        assertEquals(1, DownloadBudget.streamsForProtocol(1, multiplexed = false))
+        assertEquals(
+            DownloadBudget.MAX_STREAMS,
+            DownloadBudget.streamsForProtocol(1, multiplexed = true),
+        )
+    }
+
+    /**
+     * On HTTP/1.1 concurrent requests are concurrent sockets, so the line's
+     * cap has to stay in charge. If this ever widened an h1 download it would
+     * be opening sockets the panel did not sell — the exact failure the whole
+     * budget exists to prevent.
+     */
+    @Test
+    fun `http1 is never widened at all`() {
+        for (streams in 1..DownloadBudget.MAX_STREAMS) {
+            assertEquals(streams, DownloadBudget.streamsForProtocol(streams, multiplexed = false))
+        }
+    }
+
+    @Test
+    fun `a line already wider than the multiplexed floor keeps its width`() {
+        // Not a ceiling: a line allowed more workers than h2 asks for should
+        // not be narrowed by speaking a better protocol.
+        assertEquals(4, DownloadBudget.streamsForProtocol(4, multiplexed = true))
+        assertEquals(8, DownloadBudget.streamsForProtocol(8, multiplexed = true))
+    }
+
+    @Test
+    fun `multiplexing never narrows a line`() {
+        for (streams in 1..12) {
+            assertTrue(
+                "streams=$streams narrowed by http2",
+                DownloadBudget.streamsForProtocol(streams, multiplexed = true) >= streams,
+            )
+        }
+    }
+
+    @Test
+    fun `a nonsense stream count still runs one worker`() {
+        assertEquals(1, DownloadBudget.streamsForProtocol(0, multiplexed = false))
+        assertEquals(1, DownloadBudget.streamsForProtocol(-4, multiplexed = false))
+        assertEquals(
+            DownloadBudget.MAX_STREAMS,
+            DownloadBudget.streamsForProtocol(0, multiplexed = true),
+        )
+    }
+
+    /**
      * The one-connection line, which is the only one where the reservation in
      * `plan` cannot help: its single socket *is* the player's.
      */

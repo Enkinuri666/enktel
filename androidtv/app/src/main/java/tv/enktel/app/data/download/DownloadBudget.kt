@@ -140,4 +140,28 @@ object DownloadBudget {
      */
     fun linePermitsDownload(maxConnections: Int, playbackActive: Boolean): Boolean =
         !(maxConnections == 1 && playbackActive)
+
+    /**
+     * Range workers to run, once the protocol is known.
+     *
+     * Everything above counts sockets, because that is what a panel sells and
+     * what it refuses. HTTP/2 breaks the equivalence: it carries every
+     * concurrent request to a host over **one** TCP connection. So a line that
+     * sells a single connection — pinned by [plan] to one worker, and to
+     * whatever rate that one socket is shaped to — can run several range
+     * requests at once while the panel still sees the one connection it sold.
+     *
+     * This is the only way to widen a one-connection line without opening a
+     * socket it did not sell. It applies only when the handshake actually
+     * negotiated h2, which in practice means an HTTPS panel whose edge
+     * supports it: on HTTP/1.1 concurrent requests mean concurrent sockets,
+     * and the line's cap stays in charge.
+     *
+     * A panel counting *requests* rather than connections could still read
+     * this as over its limit. Nothing in the protocol says which one does.
+     */
+    fun streamsForProtocol(lineStreams: Int, multiplexed: Boolean): Int {
+        val floor = lineStreams.coerceAtLeast(1)
+        return if (multiplexed) floor.coerceAtLeast(MAX_STREAMS) else floor
+    }
 }

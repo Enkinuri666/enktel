@@ -123,6 +123,23 @@ class ParallelDownloader(
          *  take the rest of the device down with it. */
         private const val FREE_SPACE_MARGIN_BYTES = 128L * 1024 * 1024
 
+        /**
+         * Socket receive buffer asked for on every download connection.
+         *
+         * A single TCP connection cannot carry more than one receive window
+         * per round trip. At the 64 KB a default window allows, a link with
+         * 80 ms to the panel is capped near 6 Mbps however fast either end
+         * is — the sender is idle, waiting for acknowledgements, and the
+         * symptom is a steady rate that ignores the line's real speed.
+         *
+         * 4 MB is enough window for a far-away panel at a sensible rate. The
+         * kernel may well grant less, and asking is free; it is set before
+         * connect because window scaling is negotiated in the handshake and
+         * cannot be raised afterwards. It matters most for exactly the case
+         * that cannot open more sockets.
+         */
+        private const val RCV_BUFFER_BYTES = 4 * 1024 * 1024
+
         private fun humanBytes(b: Long): String {
             if (b <= 0) return "0 B"
             val units = arrayOf("B", "KB", "MB", "GB", "TB")
@@ -138,7 +155,49 @@ class ParallelDownloader(
      * with its own dispatcher and pool so range workers never queue behind
      * catalogue, EPG or artwork requests.
      */
+    /**
+     * Sockets with a receive buffer big enough for a distant panel.
+     *
+     * See [RCV_BUFFER_BYTES]. Every setting is best-effort: a kernel that
+     * refuses the size simply keeps its own, which is the behaviour before
+     * this existed, so a failure here costs nothing and is not worth failing
+     * a download over.
+     */
+    private class TunedSocketFactory(private val rcvBytes: Int) : javax.net.SocketFactory() {
+        private fun tune(s: java.net.Socket): java.net.Socket = s.apply {
+            runCatching { receiveBufferSize = rcvBytes }
+            runCatching { tcpNoDelay = true }
+        }
+
+        // OkHttp uses the no-argument form and connects afterwards, which is
+        // the one that matters: the buffer has to be set before the handshake
+        // for the window scale to be negotiated up. The others are here
+        // because SocketFactory requires them.
+        override fun createSocket(): java.net.Socket = tune(java.net.Socket())
+
+        override fun createSocket(host: String, port: Int): java.net.Socket =
+            tune(java.net.Socket(host, port))
+
+        override fun createSocket(
+            host: String,
+            port: Int,
+            localHost: java.net.InetAddress,
+            localPort: Int,
+        ): java.net.Socket = tune(java.net.Socket(host, port, localHost, localPort))
+
+        override fun createSocket(host: java.net.InetAddress, port: Int): java.net.Socket =
+            tune(java.net.Socket(host, port))
+
+        override fun createSocket(
+            host: java.net.InetAddress,
+            port: Int,
+            localHost: java.net.InetAddress,
+            localPort: Int,
+        ): java.net.Socket = tune(java.net.Socket(host, port, localHost, localPort))
+    }
+
     private val http: OkHttpClient = baseHttp.newBuilder()
+        .socketFactory(TunedSocketFactory(RCV_BUFFER_BYTES))
         .dispatcher(
             Dispatcher().apply {
                 maxRequests = 16
@@ -370,7 +429,11 @@ class ParallelDownloader(
                     )
                 }
 
-                val streams = maxStreams.coerceIn(1, MAX_STREAMS)
+                // The line's cap counts sockets, so it stops counting against
+                // us when the sockets stop being separate. See
+                // DownloadBudget.streamsForProtocol.
+                val lineStreams = maxStreams.coerceIn(1, MAX_STREAMS)
+                val streams = DownloadBudget.streamsForProtocol(lineStreams, probe.multiplexed)
                 segments = when {
                     // No `!!` needed: `resumable` is a val derived from
                     // `saved != null`, and Kotlin 2.3 propagates that through
@@ -489,7 +552,13 @@ class ParallelDownloader(
         fun flush() = onProgress(downloaded.get(), total, encode(total, segments))
     }
 
-    private data class Probe(val contentLength: Long, val acceptsRanges: Boolean)
+    private data class Probe(
+        val contentLength: Long,
+        val acceptsRanges: Boolean,
+        /** The handshake negotiated HTTP/2, so concurrent requests share one
+         *  TCP connection. See [DownloadBudget.streamsForProtocol]. */
+        val multiplexed: Boolean = false,
+    )
 
     private suspend fun probe(url: String, ua: String): Probe = withContext(Dispatchers.IO) {
         // A ranged GET of byte 0 works on servers that refuse a bare HEAD
@@ -522,7 +591,12 @@ class ParallelDownloader(
             // clean; abandoning an unread body forces a socket teardown, which
             // some panels log (and then punish) as a client-side abort.
             try { r.body.bytes() } catch (_: Throwable) {}
-            Probe(contentLength = total.coerceAtLeast(0), acceptsRanges = acceptsRanges)
+            Probe(
+                contentLength = total.coerceAtLeast(0),
+                acceptsRanges = acceptsRanges,
+                multiplexed = r.protocol == okhttp3.Protocol.HTTP_2 ||
+                    r.protocol == okhttp3.Protocol.H2_PRIOR_KNOWLEDGE,
+            )
         }
     }
 
