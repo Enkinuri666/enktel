@@ -159,6 +159,7 @@ class DownloadHub(
         registerCompletionReceiver()
         reconcileOnStart()
         watchForUnmeteredNetwork()
+        watchPlaybackHold()
     }
 
     /**
@@ -180,6 +181,46 @@ class DownloadHub(
                 try {
                     dao.waitingForWifi().forEach { e -> resume(e.id) }
                 } catch (_: Throwable) { /* best effort */ }
+            }
+        }
+    }
+
+    /**
+     * Ids parked because a player took the line's only connection.
+     *
+     * In memory on purpose, unlike the Wi-Fi park, which marks the row so it
+     * survives a restart. A playback hold cannot: the flag it follows is
+     * published by the running player and is false again the moment the
+     * process dies, at which point [reconcileOnStart] has moved every row to
+     * PAUSED anyway. Keeping it here also means a download the viewer paused
+     * themselves is never picked back up by this — only the ones it parked.
+     */
+    @Volatile private var parkedForPlayback: Set<String> = emptySet()
+
+    /**
+     * On a one-connection line, yield the socket to whatever is being watched.
+     *
+     * See [DownloadBudget.linePermitsDownload] for why only that line. The
+     * park is a normal pause, so the bytes and segment offsets already on disk
+     * are kept and the pick-up afterwards is a resume, not a restart.
+     */
+    private fun watchPlaybackHold() {
+        scope.launch {
+            tv.enktel.app.data.net.LineLimits.playbackHoldsLine.collect { holding ->
+                if (tv.enktel.app.data.net.LineLimits.maxConnections != 1) return@collect
+                if (holding) {
+                    val running = synchronized(jobsLock) { parallelJobs.keys.toSet() }
+                    if (running.isEmpty()) return@collect
+                    parkedForPlayback = parkedForPlayback + running
+                    running.forEach { pause(it) }
+                } else {
+                    val parked = parkedForPlayback
+                    parkedForPlayback = emptySet()
+                    parked.forEach { resume(it) }
+                    // Anything that was waiting for a slot rather than running
+                    // when the player took the line.
+                    pump()
+                }
             }
         }
     }
@@ -292,7 +333,16 @@ class DownloadHub(
                 val next = dao.queuedParallel(1).firstOrNull() ?: return
                 // The cap belongs to the line, so it is read from the entry
                 // about to start rather than from a profile chosen elsewhere.
-                val plan = DownloadBudget.plan(maxConnectionsFor(next.profileId))
+                val maxConnections = maxConnectionsFor(next.profileId)
+                // A one-connection line that is being watched has nothing to
+                // give; the download waits rather than being refused by the
+                // panel and counted as a failure.
+                val permitted = DownloadBudget.linePermitsDownload(
+                    maxConnections,
+                    tv.enktel.app.data.net.LineLimits.playbackHoldsLine.value,
+                )
+                if (!permitted) return
+                val plan = DownloadBudget.plan(maxConnections)
                 val running = synchronized(jobsLock) { parallelJobs.size }
                 if (DownloadBudget.slotsFree(plan, running) <= 0) return
                 // startParallel registers the job before it returns, so the

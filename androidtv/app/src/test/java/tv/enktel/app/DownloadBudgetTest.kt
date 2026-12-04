@@ -1,6 +1,7 @@
 package tv.enktel.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.enktel.app.data.download.DownloadBudget
@@ -107,5 +108,47 @@ class DownloadBudgetTest {
         // plan allows; the pump must read that as "none free", not as a
         // negative it then loops on.
         assertEquals(0, DownloadBudget.slotsFree(plan, running = 7))
+    }
+
+    /**
+     * The one-connection line, which is the only one where the reservation in
+     * `plan` cannot help: its single socket *is* the player's.
+     */
+    @Test
+    fun `a one-connection line being watched carries no download`() {
+        assertFalse(DownloadBudget.linePermitsDownload(1, playbackActive = true))
+        assertTrue(DownloadBudget.linePermitsDownload(1, playbackActive = false))
+    }
+
+    @Test
+    fun `every wider line downloads while it plays`() {
+        for (cap in 2..24) {
+            assertTrue(
+                "cap=$cap should keep downloading during playback",
+                DownloadBudget.linePermitsDownload(cap, playbackActive = true),
+            )
+        }
+    }
+
+    /**
+     * A line that publishes nothing must not be treated as a line of one.
+     * Most plain M3U lines publish nothing, and parking their downloads the
+     * moment anything plays would stop downloads working for most viewers.
+     */
+    @Test
+    fun `an unpublished cap is not read as a cap of one`() {
+        assertTrue(DownloadBudget.linePermitsDownload(0, playbackActive = true))
+        assertTrue(DownloadBudget.linePermitsDownload(-1, playbackActive = true))
+    }
+
+    /**
+     * The two rules have to agree about the line of one: the plan still floors
+     * at a single download, so this is the check that actually keeps the
+     * socket free.
+     */
+    @Test
+    fun `the plan alone would still ask a one-connection line for a download`() {
+        assertEquals(1, DownloadBudget.plan(1).concurrent)
+        assertFalse(DownloadBudget.linePermitsDownload(1, playbackActive = true))
     }
 }

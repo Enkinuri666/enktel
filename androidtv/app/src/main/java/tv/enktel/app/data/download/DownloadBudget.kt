@@ -105,4 +105,26 @@ object DownloadBudget {
      */
     fun slotsFree(plan: Plan, running: Int): Int =
         (plan.concurrent - running).coerceAtLeast(0)
+
+    /**
+     * Whether the line can carry a download at all right now.
+     *
+     * [plan] reserves a connection for the player, which is the right answer
+     * for every line that has one to spare. A line that sells exactly one has
+     * not: its single socket is the one the player is using, and the plan's
+     * floor of one download still asks for a second. The panel refuses it —
+     * and on a good many panels what it refuses is whichever request arrives
+     * second, which is as likely to be the player's next segment as the
+     * download's. The viewer who started a download in the background sees
+     * the film they are watching stop.
+     *
+     * So on a one-connection line, watching wins. Downloads are parked while
+     * a player holds the line and picked up again when it lets go, which is
+     * what the viewer would do by hand if they knew to — and the same shape
+     * as the Wi-Fi-only policy parking them until an unmetered network is
+     * back. Every wider line is unaffected: there the reservation in [plan]
+     * already keeps the player's socket free.
+     */
+    fun linePermitsDownload(maxConnections: Int, playbackActive: Boolean): Boolean =
+        !(maxConnections == 1 && playbackActive)
 }

@@ -22,5 +22,31 @@ object LineLimits {
 
     fun publish(max: Int) {
         maxConnections = max
+        // The stream profile's socket budget is a property of the line too.
+        HttpProfiles.applyLineCap(max)
+    }
+
+    private val _playbackHoldsLine = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /**
+     * Whether a player currently holds one of the line's sessions.
+     *
+     * Published by [tv.enktel.app.player.PlaybackSession] where the engine is
+     * created and torn down, because that is the moment the socket is actually
+     * taken and given back — not where a screen says what it is showing.
+     *
+     * Read through [tv.enktel.app.data.download.DownloadBudget.linePermitsDownload]
+     * so a one-connection line does not download and play at once. The panel
+     * counts both, refuses the second, and what the viewer sees is the stream
+     * they are watching dropped by their own download.
+     *
+     * A flow, unlike [maxConnections]: downloads have to react the moment
+     * playback starts, not at their next prepare, and a stale value here would
+     * be the refusal this exists to prevent.
+     */
+    val playbackHoldsLine: kotlinx.coroutines.flow.StateFlow<Boolean> = _playbackHoldsLine
+
+    fun publishPlayback(holding: Boolean) {
+        _playbackHoldsLine.value = holding
     }
 }

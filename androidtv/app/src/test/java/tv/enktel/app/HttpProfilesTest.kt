@@ -8,6 +8,7 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.enktel.app.data.net.HttpProfiles
+import tv.enktel.app.data.net.LineLimits
 
 /**
  * The cap nobody configured.
@@ -56,7 +57,10 @@ class HttpProfilesTest {
         val b = base()
         val stream = HttpProfiles.forStreaming(b)
         assertNotSame(b.dispatcher, stream.dispatcher)
-        assertEquals(HttpProfiles.STREAM_PER_HOST, stream.dispatcher.maxRequestsPerHost)
+        assertEquals(
+            HttpProfiles.streamPerHost(LineLimits.maxConnections),
+            stream.dispatcher.maxRequestsPerHost,
+        )
     }
 
     @Test
@@ -126,5 +130,70 @@ class HttpProfilesTest {
         assertTrue(HttpProfiles.STREAM_PER_HOST <= 16)
         assertTrue(HttpProfiles.IMAGE_PER_HOST <= 16)
         assertTrue(HttpProfiles.SHARED_PER_HOST <= 16)
+    }
+
+    /**
+     * The other half of the budget: twelve slots is what the app is willing to
+     * *ask the panel for*, and a line that sells one or two connections will
+     * not answer twelve politely — a panel that sees that many sockets from
+     * one address throttles the address, which is the complaint these profiles
+     * were built to fix, caused by the fix.
+     */
+    @Test
+    fun `a narrow line narrows the stream budget`() {
+        assertEquals(2, HttpProfiles.streamPerHost(1))
+        assertEquals(2, HttpProfiles.streamPerHost(2))
+        assertEquals(3, HttpProfiles.streamPerHost(3))
+        assertEquals(6, HttpProfiles.streamPerHost(6))
+    }
+
+    /**
+     * Never one, whatever the line says. A live MPEG-TS stream is one endless
+     * response, so its call never completes while the channel plays; with a
+     * single per-host slot the channel the viewer just pressed would queue
+     * behind a call that is not going to return, and a stream client sets no
+     * call timeout to end the wait. The symptom would be a zap that hangs
+     * forever on exactly the lines this clamp is for.
+     */
+    @Test
+    fun `the budget never narrows to a single slot`() {
+        for (cap in 1..24) {
+            assertTrue(
+                "cap=$cap left no room for a channel switch",
+                HttpProfiles.streamPerHost(cap) >= 2,
+            )
+        }
+    }
+
+    @Test
+    fun `a line that publishes no cap keeps the full budget`() {
+        // Most plain M3U lines publish nothing. Narrowing them on no evidence
+        // would cost Multi-View and multi-track HLS for the majority.
+        assertEquals(HttpProfiles.STREAM_PER_HOST, HttpProfiles.streamPerHost(0))
+        assertEquals(HttpProfiles.STREAM_PER_HOST, HttpProfiles.streamPerHost(-1))
+    }
+
+    @Test
+    fun `a wide line is never given more than the ceiling`() {
+        assertEquals(HttpProfiles.STREAM_PER_HOST, HttpProfiles.streamPerHost(99))
+    }
+
+    /**
+     * The cap arrives after the client is built — a profile is read when it
+     * becomes active, the stream client is built once. So it has to land on
+     * the live dispatcher, not only at construction.
+     */
+    @Test
+    fun `publishing a cap narrows the stream client already in use`() {
+        val previous = LineLimits.maxConnections
+        try {
+            val stream = HttpProfiles.forStreaming(base())
+            LineLimits.publish(2)
+            assertEquals(2, stream.dispatcher.maxRequestsPerHost)
+            LineLimits.publish(0)
+            assertEquals(HttpProfiles.STREAM_PER_HOST, stream.dispatcher.maxRequestsPerHost)
+        } finally {
+            LineLimits.publish(previous)
+        }
     }
 }
