@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -186,7 +187,7 @@ class DownloadHub(
     }
 
     /**
-     * Ids parked because a player took the line's only connection.
+     * Ids parked so their width can be re-planned against the line.
      *
      * In memory on purpose, unlike the Wi-Fi park, which marks the row so it
      * survives a restart. A playback hold cannot: the flag it follows is
@@ -206,23 +207,41 @@ class DownloadHub(
      */
     private fun watchPlaybackHold() {
         scope.launch {
-            tv.enktel.app.data.net.LineLimits.playbackHoldsLine.collect { holding ->
-                if (tv.enktel.app.data.net.LineLimits.maxConnections != 1) return@collect
-                if (holding) {
-                    val running = synchronized(jobsLock) { parallelJobs.keys.toSet() }
-                    if (running.isEmpty()) return@collect
-                    parkedForPlayback = parkedForPlayback + running
-                    running.forEach { pause(it) }
-                } else {
-                    val parked = parkedForPlayback
-                    parkedForPlayback = emptySet()
-                    parked.forEach { resume(it) }
-                    // Anything that was waiting for a slot rather than running
-                    // when the player took the line.
+            tv.enktel.app.data.net.LineLimits.playbackHoldsLine.collect {
+                // A line that publishes no cap has no width to re-plan against
+                // and keeps DEFAULT_BUDGET either way, so leave it alone
+                // rather than interrupting a download to change nothing.
+                if (tv.enktel.app.data.net.LineLimits.maxConnections <= 0) return@collect
+                val running = synchronized(jobsLock) { parallelJobs.keys.toSet() }
+                if (running.isEmpty()) {
+                    // Nothing in flight to re-plan; pick up whatever was
+                    // waiting for a slot, now that the width has changed.
                     pump()
+                    return@collect
                 }
+                // A download's width is fixed when its workers start, so the
+                // only way to change it is to stop and start it. That is a
+                // clean pause — offsets flushed, bytes kept — and the restart
+                // happens in onPaused, where the workers have actually gone.
+                parkedForPlayback = parkedForPlayback + running
+                running.forEach { pause(it) }
             }
         }
+    }
+
+    /**
+     * Re-start a download that was parked to re-plan its width.
+     *
+     * Called once the pause has actually landed. [resume] re-queues the row
+     * and pumps, so the new width comes from [DownloadBudget.plan] reading the
+     * line as it is now. On a one-connection line being watched the pump
+     * declines to start it at all and the row waits as QUEUED — which is the
+     * honest state, and what the next change of the hold flag picks up.
+     */
+    private fun restartParked(id: String) {
+        if (!parkedForPlayback.contains(id)) return
+        parkedForPlayback = parkedForPlayback - id
+        resume(id)
     }
 
     /**
@@ -342,7 +361,10 @@ class DownloadHub(
                     tv.enktel.app.data.net.LineLimits.playbackHoldsLine.value,
                 )
                 if (!permitted) return
-                val plan = DownloadBudget.plan(maxConnections)
+                val plan = DownloadBudget.plan(
+                    maxConnections,
+                    tv.enktel.app.data.net.LineLimits.playbackHoldsLine.value,
+                )
                 val running = synchronized(jobsLock) { parallelJobs.size }
                 if (DownloadBudget.slotsFree(plan, running) <= 0) return
                 // startParallel registers the job before it returns, so the
@@ -472,6 +494,7 @@ class DownloadHub(
      *   QUEUED, so [pump] can move on.
      */
     private suspend fun startParallel(entry: DownloadEntry, streams: Int): Boolean {
+        val ua = userAgentFor(entry.profileId)
         val folderUri = settings.downloadFolderUriNow()
         val useSaf = folderUri.isNotBlank() && folderUri.startsWith("content://")
 
@@ -484,7 +507,7 @@ class DownloadHub(
                 ?.takeIf { it.canWrite() }
             if (existing != null) {
                 dao.upsert(entry.copy(status = "RUNNING", engine = "parallel", errorMessage = ""))
-                launchParallel(entry, ParallelDownloader.Target.SafTarget(app, existing), entry.resumeState, streams)
+                launchParallel(entry, ParallelDownloader.Target.SafTarget(app, existing), entry.resumeState, streams, ua)
                 return true
             }
             val tree = runCatching { DocumentFile.fromTreeUri(app, folderUri.toUri()) }.getOrNull()
@@ -504,7 +527,7 @@ class DownloadHub(
                     filePath = doc.uri.toString(), resumeState = "",
                 ),
             )
-            launchParallel(entry, ParallelDownloader.Target.SafTarget(app, doc), "", streams)
+            launchParallel(entry, ParallelDownloader.Target.SafTarget(app, doc), "", streams, ua)
             return true
         }
 
@@ -520,7 +543,7 @@ class DownloadHub(
                 filePath = outFile.absolutePath,
             ),
         )
-        launchParallel(entry, ParallelDownloader.Target.FileTarget(outFile), state, streams)
+        launchParallel(entry, ParallelDownloader.Target.FileTarget(outFile), state, streams, ua)
         return true
     }
 
@@ -571,6 +594,31 @@ class DownloadHub(
      * turns out to be stricter than advertised.
      */
     /** The line's published connection cap, or 0 when it publishes none. */
+    /**
+     * The client this line's downloads should present as.
+     *
+     * Downloads used to send [tv.enktel.app.DEFAULT_UA] flat, which quietly
+     * made the per-profile User-Agent a playback-only setting: the app-wide
+     * interceptor only fills a *blank* header, and the downloader sets an
+     * explicit one on every range request, so the viewer's choice was
+     * overwritten before it left the building.
+     *
+     * That matters beyond a 403. A panel that shapes by User-Agent gives its
+     * known players the full rate and throttles everything else, so a viewer
+     * who had already set the agent that fixed their playback was still
+     * downloading at the throttled rate and had no way to tell.
+     *
+     * Same order as everywhere else — provider, then device-wide, then the app
+     * default. See [tv.enktel.app.data.net.UserAgents].
+     */
+    private suspend fun userAgentFor(profileId: Long): String =
+        tv.enktel.app.data.net.UserAgents.effective(
+            profile = runCatching { profiles.byId(profileId)?.userAgent.orEmpty() }
+                .getOrDefault(""),
+            global = runCatching { settings.customUserAgent.first() }.getOrDefault(""),
+            default = UA,
+        )
+
     private suspend fun maxConnectionsFor(profileId: Long): Int =
         try { profiles.byId(profileId)?.maxConnections ?: 0 } catch (_: Throwable) { 0 }
 
@@ -580,13 +628,15 @@ class DownloadHub(
         resumeState: String = "",
         /** Range workers this download may open — its share of the line. */
         streams: Int,
+        /** What this line's panel should see us as. See [userAgentFor]. */
+        userAgent: String,
     ) {
         val id = entry.id
         scope.launch {
         val handle = parallel.start(
             url = entry.sourceUrl,
             target = target,
-            userAgent = UA,
+            userAgent = userAgent,
             maxStreams = streams,
             resumeState = resumeState,
             onProgress = { downloaded, total, state ->
@@ -644,6 +694,7 @@ class DownloadHub(
                     syncKeepAlive()
                     clearRate(id)
                     refreshTotals()
+                    restartParked(id)
                     pump()
                 }
             },

@@ -111,6 +111,125 @@ class DownloadBudgetTest {
     }
 
     /**
+     * The reservation is for a player. With no player there is nobody to
+     * reserve for, and the held-back connection downloads nothing.
+     *
+     * This is the whole speed difference on a narrow line: a line of two spent
+     * every download at one stream — half its width — waiting for a viewer who
+     * was not there.
+     */
+    @Test
+    fun `an idle line downloads at its full width`() {
+        assertEquals(2, DownloadBudget.plan(2, playbackActive = false).sockets)
+        assertEquals(3, DownloadBudget.plan(3, playbackActive = false).sockets)
+        assertEquals(4, DownloadBudget.plan(4, playbackActive = false).sockets)
+    }
+
+    @Test
+    fun `idle is never narrower than being watched`() {
+        for (cap in 1..24) {
+            val watched = DownloadBudget.plan(cap, playbackActive = true).sockets
+            val idle = DownloadBudget.plan(cap, playbackActive = false).sockets
+            assertTrue("cap=$cap: idle $idle < watched $watched", idle >= watched)
+        }
+    }
+
+    /** Whatever the line is doing, never more sockets than it sells. */
+    @Test
+    fun `an idle line still asks for no more than it has`() {
+        for (cap in 1..24) {
+            assertTrue(
+                "cap=$cap overcommitted while idle",
+                DownloadBudget.plan(cap, playbackActive = false).sockets <= cap,
+            )
+        }
+    }
+
+    /**
+     * A line that publishes nothing has no width to widen to, so it keeps the
+     * standing assumption either way. Reading "no cap" as "unlimited" is how
+     * the surplus-socket collapse in DEFAULT_BUDGET happened.
+     */
+    @Test
+    fun `an unpublished cap is not widened by nobody watching`() {
+        assertEquals(
+            DownloadBudget.plan(0, playbackActive = true),
+            DownloadBudget.plan(0, playbackActive = false),
+        )
+    }
+
+    /**
+     * Watching is still the default reading, so every caller that does not
+     * know gets the cautious plan rather than the wide one.
+     */
+    @Test
+    fun `the default is the reserved plan`() {
+        for (cap in 0..12) {
+            assertEquals(DownloadBudget.plan(cap, playbackActive = true), DownloadBudget.plan(cap))
+        }
+    }
+
+    /**
+     * The widening that does not cost a socket.
+     *
+     * Everything else here counts sockets, because that is what a panel sells
+     * and refuses. HTTP/2 carries every concurrent request to a host over one
+     * TCP connection, so the count stops being the same thing — and a
+     * one-connection line, otherwise pinned to a single worker at whatever
+     * rate that socket is shaped to, can run four range requests inside the
+     * one connection it was sold.
+     */
+    @Test
+    fun `http2 widens a one-connection line without taking a second socket`() {
+        assertEquals(1, DownloadBudget.streamsForProtocol(1, multiplexed = false))
+        assertEquals(
+            DownloadBudget.MAX_STREAMS,
+            DownloadBudget.streamsForProtocol(1, multiplexed = true),
+        )
+    }
+
+    /**
+     * On HTTP/1.1 concurrent requests are concurrent sockets, so the line's
+     * cap has to stay in charge. If this ever widened an h1 download it would
+     * be opening sockets the panel did not sell — the exact failure the whole
+     * budget exists to prevent.
+     */
+    @Test
+    fun `http1 is never widened at all`() {
+        for (streams in 1..DownloadBudget.MAX_STREAMS) {
+            assertEquals(streams, DownloadBudget.streamsForProtocol(streams, multiplexed = false))
+        }
+    }
+
+    @Test
+    fun `a line already wider than the multiplexed floor keeps its width`() {
+        // Not a ceiling: a line allowed more workers than h2 asks for should
+        // not be narrowed by speaking a better protocol.
+        assertEquals(4, DownloadBudget.streamsForProtocol(4, multiplexed = true))
+        assertEquals(8, DownloadBudget.streamsForProtocol(8, multiplexed = true))
+    }
+
+    @Test
+    fun `multiplexing never narrows a line`() {
+        for (streams in 1..12) {
+            assertTrue(
+                "streams=$streams narrowed by http2",
+                DownloadBudget.streamsForProtocol(streams, multiplexed = true) >= streams,
+            )
+        }
+    }
+
+    @Test
+    fun `a nonsense stream count still runs one worker`() {
+        assertEquals(1, DownloadBudget.streamsForProtocol(0, multiplexed = false))
+        assertEquals(1, DownloadBudget.streamsForProtocol(-4, multiplexed = false))
+        assertEquals(
+            DownloadBudget.MAX_STREAMS,
+            DownloadBudget.streamsForProtocol(0, multiplexed = true),
+        )
+    }
+
+    /**
      * The one-connection line, which is the only one where the reservation in
      * `plan` cannot help: its single socket *is* the player's.
      */
