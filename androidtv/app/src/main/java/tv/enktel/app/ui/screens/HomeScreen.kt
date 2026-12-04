@@ -241,10 +241,6 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             imageUrl = backdropUrl,
             modifier = Modifier.align(Alignment.TopCenter),
         )
-        // Hover auto-trailer for whichever rail poster the user has settled on.
-        // Sits above the colour wash but below the rails, and no-ops entirely
-        // for cards without a TMDB id (continue-watching, live channels).
-        tv.enktel.app.ui.components.AutoTrailerLayer(graph)
     // One left edge for the page. The logo row and the tiles were pinned at
     // 48 dp, the rails took their gutter from ScreenShape (58 dp on a
     // television, 16 dp on a phone), and the footer was back at 48 — so on a
@@ -442,7 +438,6 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                             else -> "${ageDays}d ago"
                         },
                         onClick = { nav.navigate("movie/${m.key}") },
-                        tmdbId = m.tmdbId,
                         platformHint = m.categoryId,
                     )
                 }
@@ -465,7 +460,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                     }
                     PosterCard(
                         m.name, m.poster, subtitle = sub,
-                        onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId,
+                        onClick = { nav.navigate("movie/${m.key}") },
                         platformHint = m.categoryId,
                     )
                 }
@@ -505,7 +500,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                     PosterCard(
                         m.name, m.poster,
                         subtitle = if (m.rating > 0) "★ ${"%.1f".format(m.rating)}" else m.genre.take(24),
-                        onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId,
+                        onClick = { nav.navigate("movie/${m.key}") },
                         rank = if (i < 10) i + 1 else 0,
                         platformHint = m.categoryId,
                     )
@@ -523,7 +518,6 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                         sr.name, sr.poster,
                         subtitle = if (sr.year > 0) "${sr.year}" else sr.genre.take(24),
                         onClick = { nav.navigate("seriesDetails/${sr.key}") },
-                        tmdbId = sr.tmdbId, isSeries = true,
                     )
                 }
             }
@@ -538,7 +532,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                     PosterCard(
                         m.name, m.poster,
                         subtitle = if (m.year > 0) "${m.year}" else m.genre.take(24),
-                        onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId,
+                        onClick = { nav.navigate("movie/${m.key}") },
                     )
                 }
             }
@@ -555,7 +549,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             item {
                 ContentRail("Because You Watched", becauseYouWatched, key = { it.key }) { m ->
                     PosterCard(m.name, m.poster, subtitle = m.genre.take(20),
-                        onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId)
+                        onClick = { nav.navigate("movie/${m.key}") })
                 }
             }
         }
@@ -569,7 +563,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                     PosterCard(
                         m.name, m.poster,
                         subtitle = if (m.rating > 0) "★ ${"%.1f".format(m.rating)}" else "",
-                        onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId,
+                        onClick = { nav.navigate("movie/${m.key}") },
                         rank = if (i < 10) i + 1 else 0,
                         platformHint = m.categoryId,
                     )
@@ -597,7 +591,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             item {
                 ContentRail("New This Week", newThisWeek, subtitle = "flagged new by your provider", key = { it.key }) { m ->
                     PosterCard(m.name, m.poster, subtitle = "New",
-                        onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId)
+                        onClick = { nav.navigate("movie/${m.key}") })
                 }
             }
         }
@@ -619,7 +613,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                 ) { m ->
                     PosterCard(m.name, m.poster,
                         subtitle = if (m.rating > 0) "★ ${"%.1f".format(m.rating)}" else "",
-                        onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId)
+                        onClick = { nav.navigate("movie/${m.key}") })
                 }
             }
         }
@@ -632,7 +626,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                 ) { m ->
                     PosterCard(m.name, m.poster,
                         subtitle = if (m.rating > 0) "★ ${"%.1f".format(m.rating)}" else "",
-                        onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId)
+                        onClick = { nav.navigate("movie/${m.key}") })
                 }
             }
         }
@@ -645,7 +639,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                 ) { m ->
                     PosterCard(m.name, m.poster,
                         subtitle = if (m.rating > 0) "★ ${"%.1f".format(m.rating)}" else "",
-                        onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId)
+                        onClick = { nav.navigate("movie/${m.key}") })
                 }
             }
         }
@@ -659,7 +653,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                 ) { m ->
                     PosterCard(m.name, m.poster,
                         subtitle = if (m.rating > 0) "★ ${"%.1f".format(m.rating)}" else "",
-                        onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId)
+                        onClick = { nav.navigate("movie/${m.key}") })
                 }
             }
         }
@@ -672,7 +666,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                 ) { m ->
                     PosterCard(m.name, m.poster,
                         subtitle = if (m.rating > 0) "★ ${"%.1f".format(m.rating)}" else "",
-                        onClick = { nav.navigate("movie/${m.key}") }, tmdbId = m.tmdbId)
+                        onClick = { nav.navigate("movie/${m.key}") })
                 }
             }
         }

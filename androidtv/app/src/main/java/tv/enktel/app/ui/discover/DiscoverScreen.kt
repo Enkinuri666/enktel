@@ -291,7 +291,6 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
                         items(filtered.freshThisWeek, key = { it.key }) { pick ->
                             PosterCard(
                                 title = pick.name, imageUrl = pick.poster,
-                                tmdbId = pick.tmdbId, isSeries = pick.isSeries,
                                 onClick = {
                                     nav.navigate(if (pick.isSeries) "seriesDetails/${pick.key}" else "movie/${pick.key}")
                                 },
@@ -346,8 +345,7 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
                             items(row.titles, key = { it.key }) { pick ->
                                 PosterCard(
                                     title = pick.name, imageUrl = pick.poster,
-                                    tmdbId = pick.tmdbId, isSeries = pick.isSeries,
-                                    onClick = {
+                                        onClick = {
                                         nav.navigate(if (pick.isSeries) "seriesDetails/${pick.key}" else "movie/${pick.key}")
                                     },
                                 )
@@ -480,7 +478,6 @@ private fun PlatformCatalogue(
             items(row.all, key = { it.key }) { pick ->
                 PosterCard(
                     title = pick.name, imageUrl = pick.poster,
-                    tmdbId = pick.tmdbId, isSeries = pick.isSeries,
                     onClick = { onOpenTitle(pick) },
                 )
             }

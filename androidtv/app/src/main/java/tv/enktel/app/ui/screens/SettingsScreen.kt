@@ -1081,21 +1081,6 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
                 if (tv.enktel.app.BuildConfig.FLAVOR == "mobile") " On by default on mobile." else "",
             color = EnktelTextDim, fontSize = 13.sp,
         )
-        val autoTrailers by graph.settings.autoTrailersEnabled.collectAsStateWithLifecycle(initialValue = false)
-        FocusButton(
-            "Auto-play trailers on hover: ${if (autoTrailers) "ON" else "off"}",
-            accent = autoTrailers,
-            onClick = { scope.launch { graph.settings.setAutoTrailersEnabled(!autoTrailers) } },
-        )
-        Text(
-            "Off by default. When on, resting on a poster in Movies or Series plays its trailer " +
-                "silently behind the grid (always muted; move off and it stops), which means a " +
-                "trailer lookup every time focus lands on a poster. Leave it off and open a title to " +
-                "play its trailer on demand with the Trailer button on the details screen — no " +
-                "background loading." +
-                if (tmdbKey.isBlank()) " Trailer lookups go through enktel.tv, so no key is needed." else "",
-            color = EnktelTextDim, fontSize = 13.sp,
-        )
 
         }
         if (category == "Parental") {

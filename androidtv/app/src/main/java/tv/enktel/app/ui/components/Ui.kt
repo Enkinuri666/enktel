@@ -442,10 +442,6 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     subtitle: String = "",
     wide: Boolean = false,
-    /** TMDB id, when the catalogue row has been enriched. Non-zero opts this
-     *  card into the hover auto-trailer; 0 leaves it a plain poster. */
-    tmdbId: Long = 0,
-    isSeries: Boolean = false,
     /**
      * 1-based position in a ranked rail (Trending, Top Rated, Top Picks).
      * Non-zero draws the outlined numeral; 0 leaves the artwork alone.
@@ -523,7 +519,7 @@ fun PosterCard(
             val wasFocused = focused
             focused = it.isFocused
             if (!wasFocused && it.isFocused) NavSounds.click()
-            focusedPoster?.report(it.isFocused, imageUrl, tmdbId, isSeries, title)
+            focusedPoster?.report(it.isFocused, imageUrl)
         },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
         colors = ClickableSurfaceDefaults.colors(
