@@ -78,16 +78,29 @@ object DownloadBudget {
     /**
      * The plan for a line that publishes [maxConnections].
      *
-     * One connection is held back whenever the panel names a cap, because the
-     * viewer pressing play on a live channel while a download runs must not be
-     * refused by their own downloads. A line that publishes nothing keeps the
-     * long-standing assumption of four rather than inventing a reservation
-     * against a number nobody stated.
+     * One connection is held back whenever the panel names a cap **and a
+     * player is holding the line**, because the viewer pressing play on a live
+     * channel while a download runs must not be refused by their own
+     * downloads. While nothing is playing there is nobody to reserve for, and
+     * the reservation was pure loss: a two-connection line ran every download
+     * at one stream instead of two, for the whole download, however long
+     * nobody watched anything.
+     *
+     * A line that publishes nothing keeps the long-standing assumption of two
+     * either way, rather than inventing a width against a number nobody
+     * stated — see [DEFAULT_BUDGET] for how four failed.
      */
-    fun plan(maxConnections: Int): Plan {
+    fun plan(maxConnections: Int, playbackActive: Boolean = true): Plan {
         val budget =
             if (maxConnections <= 0) DEFAULT_BUDGET
-            else (maxConnections - 1).coerceAtLeast(1)
+            else if (playbackActive) (maxConnections - 1).coerceAtLeast(1)
+            // Nothing is playing, so the connection held back for the player
+            // is idle, and an idle connection downloads nothing. A line of two
+            // spent the whole of every download at half its width waiting for
+            // a viewer who was not there. The reservation comes back the
+            // moment one is: see DownloadHub.watchPlaybackHold, which re-plans
+            // a running download rather than letting it keep the socket.
+            else maxConnections
         val streamsEach = budget.coerceIn(1, MAX_STREAMS)
         // Integer division on purpose: a budget of six runs one download at
         // four streams rather than two at three, because a download that is

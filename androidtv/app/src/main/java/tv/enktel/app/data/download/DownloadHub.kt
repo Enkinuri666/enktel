@@ -186,7 +186,7 @@ class DownloadHub(
     }
 
     /**
-     * Ids parked because a player took the line's only connection.
+     * Ids parked so their width can be re-planned against the line.
      *
      * In memory on purpose, unlike the Wi-Fi park, which marks the row so it
      * survives a restart. A playback hold cannot: the flag it follows is
@@ -206,23 +206,41 @@ class DownloadHub(
      */
     private fun watchPlaybackHold() {
         scope.launch {
-            tv.enktel.app.data.net.LineLimits.playbackHoldsLine.collect { holding ->
-                if (tv.enktel.app.data.net.LineLimits.maxConnections != 1) return@collect
-                if (holding) {
-                    val running = synchronized(jobsLock) { parallelJobs.keys.toSet() }
-                    if (running.isEmpty()) return@collect
-                    parkedForPlayback = parkedForPlayback + running
-                    running.forEach { pause(it) }
-                } else {
-                    val parked = parkedForPlayback
-                    parkedForPlayback = emptySet()
-                    parked.forEach { resume(it) }
-                    // Anything that was waiting for a slot rather than running
-                    // when the player took the line.
+            tv.enktel.app.data.net.LineLimits.playbackHoldsLine.collect {
+                // A line that publishes no cap has no width to re-plan against
+                // and keeps DEFAULT_BUDGET either way, so leave it alone
+                // rather than interrupting a download to change nothing.
+                if (tv.enktel.app.data.net.LineLimits.maxConnections <= 0) return@collect
+                val running = synchronized(jobsLock) { parallelJobs.keys.toSet() }
+                if (running.isEmpty()) {
+                    // Nothing in flight to re-plan; pick up whatever was
+                    // waiting for a slot, now that the width has changed.
                     pump()
+                    return@collect
                 }
+                // A download's width is fixed when its workers start, so the
+                // only way to change it is to stop and start it. That is a
+                // clean pause — offsets flushed, bytes kept — and the restart
+                // happens in onPaused, where the workers have actually gone.
+                parkedForPlayback = parkedForPlayback + running
+                running.forEach { pause(it) }
             }
         }
+    }
+
+    /**
+     * Re-start a download that was parked to re-plan its width.
+     *
+     * Called once the pause has actually landed. [resume] re-queues the row
+     * and pumps, so the new width comes from [DownloadBudget.plan] reading the
+     * line as it is now. On a one-connection line being watched the pump
+     * declines to start it at all and the row waits as QUEUED — which is the
+     * honest state, and what the next change of the hold flag picks up.
+     */
+    private fun restartParked(id: String) {
+        if (!parkedForPlayback.contains(id)) return
+        parkedForPlayback = parkedForPlayback - id
+        resume(id)
     }
 
     /**
@@ -342,7 +360,10 @@ class DownloadHub(
                     tv.enktel.app.data.net.LineLimits.playbackHoldsLine.value,
                 )
                 if (!permitted) return
-                val plan = DownloadBudget.plan(maxConnections)
+                val plan = DownloadBudget.plan(
+                    maxConnections,
+                    tv.enktel.app.data.net.LineLimits.playbackHoldsLine.value,
+                )
                 val running = synchronized(jobsLock) { parallelJobs.size }
                 if (DownloadBudget.slotsFree(plan, running) <= 0) return
                 // startParallel registers the job before it returns, so the
@@ -644,6 +665,7 @@ class DownloadHub(
                     syncKeepAlive()
                     clearRate(id)
                     refreshTotals()
+                    restartParked(id)
                     pump()
                 }
             },

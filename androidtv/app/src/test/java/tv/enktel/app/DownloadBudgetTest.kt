@@ -111,6 +111,65 @@ class DownloadBudgetTest {
     }
 
     /**
+     * The reservation is for a player. With no player there is nobody to
+     * reserve for, and the held-back connection downloads nothing.
+     *
+     * This is the whole speed difference on a narrow line: a line of two spent
+     * every download at one stream — half its width — waiting for a viewer who
+     * was not there.
+     */
+    @Test
+    fun `an idle line downloads at its full width`() {
+        assertEquals(2, DownloadBudget.plan(2, playbackActive = false).sockets)
+        assertEquals(3, DownloadBudget.plan(3, playbackActive = false).sockets)
+        assertEquals(4, DownloadBudget.plan(4, playbackActive = false).sockets)
+    }
+
+    @Test
+    fun `idle is never narrower than being watched`() {
+        for (cap in 1..24) {
+            val watched = DownloadBudget.plan(cap, playbackActive = true).sockets
+            val idle = DownloadBudget.plan(cap, playbackActive = false).sockets
+            assertTrue("cap=$cap: idle $idle < watched $watched", idle >= watched)
+        }
+    }
+
+    /** Whatever the line is doing, never more sockets than it sells. */
+    @Test
+    fun `an idle line still asks for no more than it has`() {
+        for (cap in 1..24) {
+            assertTrue(
+                "cap=$cap overcommitted while idle",
+                DownloadBudget.plan(cap, playbackActive = false).sockets <= cap,
+            )
+        }
+    }
+
+    /**
+     * A line that publishes nothing has no width to widen to, so it keeps the
+     * standing assumption either way. Reading "no cap" as "unlimited" is how
+     * the surplus-socket collapse in DEFAULT_BUDGET happened.
+     */
+    @Test
+    fun `an unpublished cap is not widened by nobody watching`() {
+        assertEquals(
+            DownloadBudget.plan(0, playbackActive = true),
+            DownloadBudget.plan(0, playbackActive = false),
+        )
+    }
+
+    /**
+     * Watching is still the default reading, so every caller that does not
+     * know gets the cautious plan rather than the wide one.
+     */
+    @Test
+    fun `the default is the reserved plan`() {
+        for (cap in 0..12) {
+            assertEquals(DownloadBudget.plan(cap, playbackActive = true), DownloadBudget.plan(cap))
+        }
+    }
+
+    /**
      * The one-connection line, which is the only one where the reservation in
      * `plan` cannot help: its single socket *is* the player's.
      */
