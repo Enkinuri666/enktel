@@ -64,7 +64,49 @@ class DownloadHub(
         private const val UA = tv.enktel.app.DEFAULT_UA
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /**
+     * Where a failure inside the download subsystem goes.
+     *
+     * Without one, every `scope.launch` here is a loaded gun pointed at the
+     * whole app: a coroutine that throws has no handler, so it reaches the
+     * thread's default handler and kills the process. A SupervisorJob does not
+     * help — it stops siblings being cancelled, it does not stop the crash.
+     *
+     * That is the wrong trade for this subsystem. Downloads are a background
+     * convenience; a fault in one should cost the download, not the screen the
+     * viewer is looking at. `graph.downloads` is already built inside a
+     * startup step for the same reason, which covers construction and nothing
+     * after it — the launches are the part that was left uncovered.
+     *
+     * Recorded, not swallowed. It goes where a tester can read it without a
+     * computer (Settings ▸ About) and into the log, so a download subsystem
+     * that has quietly stopped working still says so.
+     */
+    private val faults = kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
+        android.util.Log.w("DownloadHub", "download subsystem fault; continuing", t)
+        runCatching { tv.enktel.app.data.diag.CrashLog.noteStartupFailure("downloads", t) }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + faults)
+
+    /**
+     * Ids parked so their width can be re-planned against the line.
+     *
+     * Declared here, above `init`, and not beside the code that uses it.
+     * Kotlin runs property initialisers and init blocks in declaration order,
+     * and `init` launches the collector that reads this — on another thread,
+     * which can reach it before the constructor does. Declared lower down, the
+     * field is still null at that moment and the read is a crash in a launched
+     * coroutine, which is the kind that takes the process with it.
+     *
+     * In memory on purpose, unlike the Wi-Fi park, which marks the row so it
+     * survives a restart. A playback hold cannot: the flag it follows is
+     * published by the running player and is false again the moment the
+     * process dies, at which point [reconcileOnStart] has moved every row to
+     * PAUSED anyway. Keeping it here also means a download the viewer paused
+     * themselves is never picked back up by this.
+     */
+    @Volatile private var parkedForPlayback: Set<String> = emptySet()
     private val dm = app.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     private val parallel = ParallelDownloader(app, http)
 
@@ -196,8 +238,6 @@ class DownloadHub(
      * PAUSED anyway. Keeping it here also means a download the viewer paused
      * themselves is never picked back up by this — only the ones it parked.
      */
-    @Volatile private var parkedForPlayback: Set<String> = emptySet()
-
     /**
      * On a one-connection line, yield the socket to whatever is being watched.
      *
