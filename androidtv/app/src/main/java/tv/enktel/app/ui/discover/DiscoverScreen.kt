@@ -288,7 +288,7 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
                         contentPadding = PaddingValues(horizontal = padHoriz),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(filtered.freshThisWeek, key = { it.key }) { pick ->
+                        items(filtered.freshThisWeek, key = { it.listKey }) { pick ->
                             PosterCard(
                                 title = pick.name, imageUrl = pick.poster,
                                 onClick = {
@@ -342,7 +342,7 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
                             contentPadding = PaddingValues(end = padHoriz),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            items(row.titles, key = { it.key }) { pick ->
+                            items(row.titles, key = { it.listKey }) { pick ->
                                 PosterCard(
                                     title = pick.name, imageUrl = pick.poster,
                                         onClick = {
@@ -475,7 +475,7 @@ private fun PlatformCatalogue(
                     }
                 }
             }
-            items(row.all, key = { it.key }) { pick ->
+            items(row.all, key = { it.listKey }) { pick ->
                 PosterCard(
                     title = pick.name, imageUrl = pick.poster,
                     onClick = { onOpenTitle(pick) },
@@ -633,7 +633,22 @@ data class DiscoverPick(
      * newest episode, not the pilot.
      */
     val airedOn: String = "",
-)
+) {
+    /**
+     * The identity to key a lazy list by.
+     *
+     * [key] is the catalogue row's primary key, and movies and series number
+     * themselves in the *same* space: a VOD `stream_id` and a `series_id` can
+     * both be 2172476, so both rows get the key `"5:2172476"`. Everywhere else
+     * that does not matter, because the two catalogues are queried and
+     * rendered apart — but Discover merges them into one feed, and a lazy list
+     * with two items under one key throws. So the kind leads here.
+     *
+     * Not a replacement for [key]: the detail routes are addressed by the
+     * catalogue key, and `isSeries` already picks which route.
+     */
+    val listKey: String get() = if (isSeries) "s:$key" else "m:$key"
+}
 
 /**
  * Ordering a platform's catalogue by how recently it came out.
