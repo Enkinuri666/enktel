@@ -1,6 +1,8 @@
 package tv.enktel.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.enktel.app.ui.discover.DiscoverPick
 import tv.enktel.app.ui.discover.DiscoverSort
@@ -23,6 +25,29 @@ class DiscoverSortTest {
         firstSeenAt = firstSeenAt, isSeries = isSeries, year = year,
         addedAt = addedAt, airedOn = airedOn,
     )
+
+    /**
+     * The crash this guards against: a VOD `stream_id` and a `series_id` are
+     * numbered in the same space, so a movie and a series on one line really
+     * do share the catalogue key `"5:2172476"`. Discover is the one feed that
+     * renders both catalogues in a single lazy list, and a lazy list given two
+     * items under one key throws `IllegalArgumentException` on composition.
+     */
+    @Test
+    fun `a movie and a series sharing a numeric id are still distinct items`() {
+        val movie = pick("Heat", isSeries = false).copy(key = "5:2172476")
+        val series = pick("Heat the show", isSeries = true).copy(key = "5:2172476")
+
+        assertEquals(movie.key, series.key)
+        assertNotEquals(movie.listKey, series.listKey)
+        assertEquals(2, listOf(movie, series).map { it.listKey }.toSet().size)
+    }
+
+    @Test
+    fun `the list key keeps the catalogue key, so the detail route still resolves`() {
+        val movie = pick("Heat").copy(key = "5:2172476")
+        assertTrue(movie.listKey.endsWith(movie.key))
+    }
 
     private fun order(vararg picks: DiscoverPick) =
         DiscoverSort.newestFirst(picks.toList()).map { it.name }
