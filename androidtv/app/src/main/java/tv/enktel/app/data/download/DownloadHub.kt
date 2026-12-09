@@ -673,12 +673,29 @@ class DownloadHub(
     ) {
         val id = entry.id
         scope.launch {
+        // The opt-in over-cap probe: one connection beyond what the line
+        // declares, until its panel says no. See DownloadBudget.overCapStreams.
+        val lineCap = maxConnectionsFor(entry.profileId)
+        val probing = DownloadBudget.overCapStreams(
+            planned = streams,
+            maxConnections = lineCap,
+            enabled = runCatching { settings.downloadOverCapNow() }.getOrDefault(false),
+            refused = runCatching {
+                entry.profileId.toString() in settings.overCapRefusedNow()
+            }.getOrDefault(true),
+            playbackActive = tv.enktel.app.data.net.LineLimits.playbackHoldsLine.value,
+        )
         val handle = parallel.start(
             url = entry.sourceUrl,
             target = target,
             userAgent = userAgent,
-            maxStreams = streams,
+            maxStreams = probing,
             resumeState = resumeState,
+            lineCap = if (probing > streams) lineCap else 0,
+            onOverCapRefused = {
+                android.util.Log.i("DownloadHub", "panel refused over-cap connection; probe off for profile ${entry.profileId}")
+                scope.launch { runCatching { settings.markOverCapRefused(entry.profileId) } }
+            },
             onProgress = { downloaded, total, state ->
                 scope.launch {
                     val pct = if (total > 0) ((downloaded * 100.0) / total).toInt().coerceIn(0, 100) else 0
