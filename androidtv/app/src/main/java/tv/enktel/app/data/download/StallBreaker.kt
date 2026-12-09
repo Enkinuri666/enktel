@@ -30,6 +30,20 @@ package tv.enktel.app.data.download
  */
 class StallBreaker(
     private val remainingBytes: Long,
+    /**
+     * The best sustained rate any download has reached on this line, or 0
+     * when the line has not been measured yet.
+     *
+     * This is what lets the breaker catch a connection that is slow without
+     * being slow *for itself*. A node serving 380 KB/s is over the floor and
+     * has no better past of its own to be compared against, so neither of the
+     * other rules sees anything wrong — but on a line that routinely carries
+     * 3.5 MB/s it is plainly a bad node.
+     */
+    private val lineBestBps: Long = 0,
+    /** Called with each completed window's rate, so the line's memory of
+     *  itself can be kept up to date. */
+    private val onWindow: (Long) -> Unit = {},
     private val floorBps: Long = FLOOR_BPS,
     private val graceMs: Long = GRACE_MS,
     private val sampleMs: Long = SAMPLE_MS,
@@ -83,6 +97,21 @@ class StallBreaker(
          * floor is the relevant test, and "40% of not very much" is noise.
          */
         const val DECAY_MIN_BEST_BPS = 512L * 1024
+
+        /**
+         * Share of the line's known best rate below which a connection is
+         * treated as a bad node, however steady it is.
+         *
+         * A quarter. Deliberately far down: files differ, and a download
+         * reaching a third of the line's best may simply be a smaller file on
+         * a busier evening. Under a quarter of what this very line has been
+         * seen to carry is not that.
+         */
+        const val LINE_SHARE_PERCENT = 25
+
+        /** A line's memory is only worth comparing against once it has seen a
+         *  rate worth having. */
+        const val LINE_MIN_BEST_BPS = 1024L * 1024
 
         /** A replacement connection must beat the rate that caused the break
          *  by this much to count as an improvement. */
@@ -159,10 +188,15 @@ class StallBreaker(
         }
 
         if (rate > bestBps) bestBps = rate
+        runCatching { onWindow(rate) }
 
         val starved = rate < floorBps
         val shaped = bestBps >= DECAY_MIN_BEST_BPS && rate * 100 < bestBps * decayPercent
-        if (!armed || !(starved || shaped)) {
+        // What the line itself has proved it can carry, which is the only
+        // evidence available when a connection has never been fast.
+        val belowLine = lineBestBps >= LINE_MIN_BEST_BPS &&
+            rate * 100 < lineBestBps * LINE_SHARE_PERCENT
+        if (!armed || !(starved || shaped || belowLine)) {
             startConnection(nowMs)
             return false
         }

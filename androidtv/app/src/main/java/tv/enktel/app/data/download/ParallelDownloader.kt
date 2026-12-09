@@ -490,6 +490,10 @@ class ParallelDownloader(
          * above it by the over-cap probe. 0 means "not probing".
          */
         lineCap: Int = 0,
+        /** Best sustained rate this line has been seen to carry, 0 if unknown. */
+        lineBestBps: Long = 0,
+        /** Each completed measurement window's rate, for the line's memory. */
+        onRateObserved: (Long) -> Unit = {},
         /** Called once if the panel refuses the over-cap connection. */
         onOverCapRefused: () -> Unit = {},
     ): Handle {
@@ -586,9 +590,11 @@ class ParallelDownloader(
 
                 if (useParallel) {
                     runParallel(url, userAgent, sink, segments, streams, ticker, pauseFlag,
-                        onRefusal = if (lineCap in 1 until streams) onOverCapRefused else null)
+                        onRefusal = if (lineCap in 1 until streams) onOverCapRefused else null,
+                        lineBestBps = lineBestBps, onRateObserved = onRateObserved)
                 } else {
-                    runSingle(url, userAgent, sink, segments.first(), total, ticker, pauseFlag)
+                    runSingle(url, userAgent, sink, segments.first(), total, ticker, pauseFlag,
+                        lineBestBps = lineBestBps, onRateObserved = onRateObserved)
                 }
 
                 val got = segments.sumOf { it.done }
@@ -745,6 +751,8 @@ class ParallelDownloader(
         url: String, ua: String, writer: Writer, segments: List<Segment>,
         workers: Int, ticker: ProgressTicker, pause: PauseFlag,
         onRefusal: (() -> Unit)? = null,
+        lineBestBps: Long = 0,
+        onRateObserved: (Long) -> Unit = {},
     ) = withContext(Dispatchers.IO) {
         // Every worker holds a permit while its socket is open. Starts fully
         // open and ratchets down via [Throttle] as the server hangs up on us,
@@ -759,7 +767,8 @@ class ParallelDownloader(
                     val seg = segments.getOrNull(next.getAndIncrement()) ?: return@async
                     if (seg.complete) continue
                     fetchSegment(url, ua, seg, writer, positional = true, ticker, pause, throttle,
-                        multiSegment = segments.size > 1)
+                        multiSegment = segments.size > 1,
+                        lineBestBps = lineBestBps, onRateObserved = onRateObserved)
                 }
             }
         }
@@ -769,6 +778,8 @@ class ParallelDownloader(
     private suspend fun runSingle(
         url: String, ua: String, writer: Writer, seg: Segment,
         total: Long, ticker: ProgressTicker, pause: PauseFlag,
+        lineBestBps: Long = 0,
+        onRateObserved: (Long) -> Unit = {},
     ) = withContext(Dispatchers.IO) {
         fetchSegment(
             url, ua, seg, writer,
@@ -778,6 +789,8 @@ class ParallelDownloader(
             // A whole-file worker with an unknown length can't send a Range
             // header at all — a bare GET is the only option.
             rangeless = total <= 0,
+            lineBestBps = lineBestBps,
+            onRateObserved = onRateObserved,
         )
     }
 
@@ -926,6 +939,8 @@ class ParallelDownloader(
         /** True when this worker is one of several splitting the file, so a
          *  non-206 response means its bytes would land at the wrong offset. */
         multiSegment: Boolean = false,
+        lineBestBps: Long = 0,
+        onRateObserved: (Long) -> Unit = {},
     ) {
         // A rangeless stream can't be resumed: the server would replay from
         // byte 0 and we'd write those bytes over the wrong offsets. One shot
@@ -941,7 +956,11 @@ class ParallelDownloader(
         var lastError: Throwable? = null
         // Shared across every attempt on this chunk, so the re-dial budget is
         // spent once rather than renewed by each reconnect.
-        val breaker = StallBreaker(seg.length - seg.done)
+        val breaker = StallBreaker(
+            remainingBytes = seg.length - seg.done,
+            lineBestBps = lineBestBps,
+            onWindow = onRateObserved,
+        )
         while (attempt < maxAttempts && rounds++ < MAX_SEGMENT_ROUNDS) {
             if (pause.paused) return
             if (seg.complete && !rangeless) return

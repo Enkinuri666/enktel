@@ -220,4 +220,79 @@ class StallBreakerTest {
         }
         assertTrue("the window should close on the next read", b.sample(0, window))
     }
+
+    // ---- Judged against the line, not only against itself ------------------
+
+    @Test
+    fun `a node far below what the line carries is replaced`() {
+        // The measured case: 382 KB/s on a line whose films run at 3.5 MB/s.
+        // Over the floor, and never fast enough for its own decay rule to see
+        // anything — invisible without the line's memory.
+        val b = StallBreaker(big, lineBestBps = 3_500_000)
+        b.startConnection(0)
+        var now = 0L
+        var broke = false
+        repeat(120) {
+            now += 1000
+            if (b.sample(382_000, now)) broke = true
+        }
+        assertTrue("382 KB/s on a 3.5 MB/s line is a bad node", broke)
+    }
+
+    @Test
+    fun `the same rate is left alone when the line has never done better`() {
+        val l = line()
+        assertFalse(l.run(382_000, seconds = 300))
+    }
+
+    @Test
+    fun `a fair share of the line is not a bad node`() {
+        val b = StallBreaker(big, lineBestBps = 3_500_000)
+        b.startConnection(0)
+        var now = 0L
+        var broke = false
+        // Half the line's best: a smaller file on a busier evening, not a
+        // node worth tearing down.
+        repeat(120) {
+            now += 1000
+            if (b.sample(1_750_000, now)) broke = true
+        }
+        assertFalse(broke)
+    }
+
+    @Test
+    fun `a line that has never been fast is not used as a yardstick`() {
+        val b = StallBreaker(big, lineBestBps = StallBreaker.LINE_MIN_BEST_BPS - 1)
+        b.startConnection(0)
+        var now = 0L
+        var broke = false
+        repeat(300) {
+            now += 1000
+            if (b.sample(300 * 1024, now)) broke = true
+        }
+        assertFalse("too little evidence to call this a bad node", broke)
+    }
+
+    @Test
+    fun `every completed window is reported to the line's memory`() {
+        val seen = mutableListOf<Long>()
+        val b = StallBreaker(big, onWindow = { seen += it })
+        b.startConnection(0)
+        var now = 0L
+        repeat(120) {
+            now += 1000
+            b.sample(2 * mb.toInt(), now)
+        }
+        assertTrue("nothing was reported", seen.isNotEmpty())
+        assertTrue("reported ${seen.max()}", seen.max() >= 2 * mb - 64 * 1024)
+    }
+
+    @Test
+    fun `nothing is reported before a window closes`() {
+        val seen = mutableListOf<Long>()
+        val b = StallBreaker(big, onWindow = { seen += it })
+        b.startConnection(0)
+        b.sample(1_000_000, 1_000)
+        assertTrue(seen.isEmpty())
+    }
 }

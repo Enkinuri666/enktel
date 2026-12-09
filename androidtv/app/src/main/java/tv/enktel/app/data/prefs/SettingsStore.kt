@@ -596,6 +596,26 @@ class SettingsStore(private val context: Context) {
     suspend fun setDownloadOverCap(v: Boolean) = context.dataStore.edit { it[DOWNLOAD_OVER_CAP] = v }
     suspend fun downloadOverCapNow(): Boolean = downloadOverCap.first()
 
+    /**
+     * Best sustained download rate seen on a line, bytes per second.
+     *
+     * The breaker needs something to judge a never-fast connection against,
+     * and the line's own history is the only honest yardstick: a node serving
+     * a fraction of what this very line has carried is a bad node, whatever
+     * the absolute number.
+     */
+    fun lineBestBps(profileId: Long): Flow<Long> =
+        context.dataStore.data.map { it[longPreferencesKey("line_best_bps_$profileId")] ?: 0L }
+
+    suspend fun lineBestBpsNow(profileId: Long): Long = lineBestBps(profileId).first()
+
+    /** Raise the line's recorded best. Only ever upwards. */
+    suspend fun noteLineRate(profileId: Long, bps: Long) {
+        if (bps <= 0) return
+        val key = longPreferencesKey("line_best_bps_$profileId")
+        context.dataStore.edit { if ((it[key] ?: 0L) < bps) it[key] = bps }
+    }
+
     val overCapRefused: Flow<Set<String>> = context.dataStore.data.map { it[OVER_CAP_REFUSED] ?: emptySet() }
     suspend fun overCapRefusedNow(): Set<String> = overCapRefused.first()
     suspend fun markOverCapRefused(profileId: Long) = context.dataStore.edit {
