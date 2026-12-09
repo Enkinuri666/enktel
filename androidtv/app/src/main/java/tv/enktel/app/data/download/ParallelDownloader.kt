@@ -223,6 +223,17 @@ class ParallelDownloader(
     data class Handle(val cancel: () -> Unit, val pause: () -> Unit)
 
     /** One contiguous byte range and how far into it we've got. */
+    /**
+     * Raised to abandon a connection that is moving data far too slowly.
+     *
+     * An IOException so every existing retry path treats it as what it is —
+     * a transfer that has to be made again — but handled explicitly in
+     * [fetchSegment], because it is not a failure and must not spend the
+     * chunk's error budget.
+     */
+    private class SlowEdge(rateBps: Long) :
+        java.io.IOException("Edge serving ${rateBps / 1024} KB/s; re-dialling")
+
     private class Segment(val start: Long, val end: Long, @Volatile var done: Long) {
         /** Absolute offset of the next byte to fetch. */
         val cursor: Long get() = start + done
@@ -793,12 +804,17 @@ class ParallelDownloader(
         var attempt = 0
         var rounds = 0
         var lastError: Throwable? = null
+        // Shared across every attempt on this chunk, so the re-dial budget is
+        // spent once rather than renewed by each reconnect.
+        val breaker = StallBreaker(seg.length - seg.done)
         while (attempt < maxAttempts && rounds++ < MAX_SEGMENT_ROUNDS) {
             if (pause.paused) return
             if (seg.complete && !rangeless) return
             val before = seg.done
             try {
-                throttle.withSlot { fetchOnce(url, ua, seg, writer, positional, ticker, pause, rangeless, multiSegment) }
+                throttle.withSlot {
+                    fetchOnce(url, ua, seg, writer, positional, ticker, pause, rangeless, multiSegment, breaker)
+                }
                 val moved = seg.done - before
                 if (rangeless || seg.complete || pause.paused) {
                     throttle.noteHealthy(moved)
@@ -820,6 +836,20 @@ class ParallelDownloader(
                 attempt = 0
             } catch (ce: CancellationException) {
                 throw ce
+            } catch (slow: SlowEdge) {
+                // Not a failure: the bytes so far are on disk and the cursor
+                // moved with them. Dial again for a different delivery node
+                // and leave the error budget untouched, because nothing went
+                // wrong — this chunk is simply being fetched from somewhere
+                // better.
+                if (pause.paused) return
+                // Deliberately not recorded as lastError: if the loop does run
+                // out of rounds, "the server was slow" is not the reason the
+                // download failed, and it would read like one.
+                android.util.Log.i("ParallelDownloader", "re-dialling: ${slow.message}")
+                throttle.noteHealthy(seg.done - before)
+                attempt = 0
+                delay(500)
             } catch (t: Throwable) {
                 if (pause.paused) return
                 lastError = t
@@ -849,6 +879,7 @@ class ParallelDownloader(
         url: String, ua: String, seg: Segment, writer: Writer,
         positional: Boolean, ticker: ProgressTicker, pause: PauseFlag,
         rangeless: Boolean, multiSegment: Boolean,
+        breaker: StallBreaker? = null,
     ) {
         val builder = Request.Builder().url(url)
             .header("User-Agent", ua)
@@ -880,6 +911,10 @@ class ParallelDownloader(
             }
             val input = r.body.byteStream()
             val buf = ByteArray(READ_BUFFER_BYTES)
+            // A rangeless transfer cannot be re-dialled: the replacement would
+            // replay from byte 0 over bytes already written.
+            val watch = if (rangeless) null else breaker?.takeIf { it.armed }
+            watch?.startConnection(System.currentTimeMillis())
             while (true) {
                 if (pause.paused) return
                 val n = input.read(buf)
@@ -887,6 +922,12 @@ class ParallelDownloader(
                 if (positional) writer.writeAt(seg.cursor, buf, n) else writer.writeSequential(buf, n)
                 seg.done += n
                 ticker.add(n)
+                if (watch != null) {
+                    val now = System.currentTimeMillis()
+                    // The bytes already written stay written, and the cursor
+                    // has moved with them, so the retry resumes exactly here.
+                    if (watch.sample(n, now)) throw SlowEdge(watch.rateBps(now))
+                }
             }
         }
     }
