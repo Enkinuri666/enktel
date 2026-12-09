@@ -485,6 +485,13 @@ class ParallelDownloader(
         onDone: (path: String) -> Unit,
         onError: (message: String) -> Unit,
         onPaused: (downloaded: Long, total: Long, state: String) -> Unit = { _, _, _ -> },
+        /**
+         * The panel's real cap, when [maxStreams] has deliberately been set
+         * above it by the over-cap probe. 0 means "not probing".
+         */
+        lineCap: Int = 0,
+        /** Called once if the panel refuses the over-cap connection. */
+        onOverCapRefused: () -> Unit = {},
     ): Handle {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val pauseFlag = PauseFlag()
@@ -578,7 +585,8 @@ class ParallelDownloader(
                 val ticker = ProgressTicker(total, segments, onProgress) { t, s -> encodeState(t, s) }
 
                 if (useParallel) {
-                    runParallel(url, userAgent, sink, segments, streams, ticker, pauseFlag)
+                    runParallel(url, userAgent, sink, segments, streams, ticker, pauseFlag,
+                        onRefusal = if (lineCap in 1 until streams) onOverCapRefused else null)
                 } else {
                     runSingle(url, userAgent, sink, segments.first(), total, ticker, pauseFlag)
                 }
@@ -736,12 +744,13 @@ class ParallelDownloader(
     private suspend fun runParallel(
         url: String, ua: String, writer: Writer, segments: List<Segment>,
         workers: Int, ticker: ProgressTicker, pause: PauseFlag,
+        onRefusal: (() -> Unit)? = null,
     ) = withContext(Dispatchers.IO) {
         // Every worker holds a permit while its socket is open. Starts fully
         // open and ratchets down via [Throttle] as the server hangs up on us,
         // so a panel enforcing a per-IP connection cap sees fewer sockets
         // instead of the same four being retried.
-        val throttle = Throttle(workers, this)
+        val throttle = Throttle(workers, this, onRefusal)
         val next = AtomicInteger(0)
         val jobs: List<Deferred<Unit>> = (0 until workers).map {
             async {
@@ -802,7 +811,30 @@ class ParallelDownloader(
      *    one retired stream is returned. A single bad patch no longer costs the
      *    rest of the download.
      */
-    private class Throttle(initialPermits: Int, private val scope: CoroutineScope) {
+    private class Throttle(
+        initialPermits: Int,
+        private val scope: CoroutineScope,
+        /**
+         * Set only when this download is running wider than the panel's
+         * declared cap (the opt-in over-cap probe). Fired at most once, on
+         * the first sign the panel will not carry the extra connection.
+         */
+        private val onRefusal: (() -> Unit)? = null,
+    ) {
+        private val refused = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /**
+         * The panel turned a connection away. When running over the cap that
+         * is the answer to the probe: report it once, and give back the
+         * extra stream now rather than after the usual run of aborts.
+         */
+        fun noteRefusal() {
+            val cb = onRefusal ?: return
+            if (!refused.compareAndSet(false, true)) return
+            runCatching { cb() }
+            retireOne(System.currentTimeMillis())
+        }
+
         private val semaphore = kotlinx.coroutines.sync.Semaphore(max(initialPermits, 1))
         private val live = AtomicInteger(max(initialPermits, 1))
         private val aborts = AtomicInteger(0)
@@ -957,6 +989,9 @@ class ParallelDownloader(
                 if (pause.paused) return
                 lastError = t
                 val moved = seg.done - before
+                if (isRefusal(t) || (isAbort(t) && moved < HEALTHY_TRANSFER_BYTES)) {
+                    throttle.noteRefusal()
+                }
                 if (isAbort(t)) {
                     // Only an abort that delivered nothing suggests a per-IP
                     // connection cap. One that arrives after megabytes of good
@@ -1033,6 +1068,12 @@ class ParallelDownloader(
                 }
             }
         }
+    }
+
+    /** The panel saying no outright: forbidden, rate-limited, or full. */
+    private fun isRefusal(t: Throwable): Boolean {
+        val msg = (t.message ?: "").lowercase()
+        return listOf("http 403", "http 429", "http 458", "http 503", "http 509").any { it in msg }
     }
 
     /** The family of "the other end hung up" errors worth retrying. */

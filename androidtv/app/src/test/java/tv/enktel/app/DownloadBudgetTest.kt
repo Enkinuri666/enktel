@@ -270,4 +270,39 @@ class DownloadBudgetTest {
         assertEquals(1, DownloadBudget.plan(1).concurrent)
         assertFalse(DownloadBudget.linePermitsDownload(1, playbackActive = true))
     }
+
+    // ---- Over-cap probe ----------------------------------------------------
+
+    @Test
+    fun `the probe is off unless the viewer turned it on`() {
+        assertEquals(1, DownloadBudget.overCapStreams(1, 1, enabled = false, refused = false, playbackActive = false))
+    }
+
+    @Test
+    fun `an opted-in one-connection line tries exactly one more`() {
+        assertEquals(2, DownloadBudget.overCapStreams(1, 1, enabled = true, refused = false, playbackActive = false))
+    }
+
+    @Test
+    fun `a panel that refused once is never probed again`() {
+        assertEquals(1, DownloadBudget.overCapStreams(1, 1, enabled = true, refused = true, playbackActive = false))
+    }
+
+    @Test
+    fun `the probe never runs while something is playing`() {
+        assertEquals(1, DownloadBudget.overCapStreams(1, 1, enabled = true, refused = false, playbackActive = true))
+    }
+
+    @Test
+    fun `an unpublished cap is not probed`() {
+        assertEquals(2, DownloadBudget.overCapStreams(2, 0, enabled = true, refused = false, playbackActive = false))
+    }
+
+    @Test
+    fun `the probe never exceeds the downloader's ceiling`() {
+        assertEquals(
+            DownloadBudget.MAX_STREAMS,
+            DownloadBudget.overCapStreams(DownloadBudget.MAX_STREAMS, 8, enabled = true, refused = false, playbackActive = false),
+        )
+    }
 }

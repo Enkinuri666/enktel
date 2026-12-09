@@ -976,6 +976,26 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
             "Auto/Parallel use a ranged OkHttp downloader — genuinely faster on Xtream VOD panels that support ranges. Stream count follows your line's connection limit, always leaving one free for playback. System uses Android's DownloadManager (OS notification, single-stream). Custom folder = always Parallel (OS can't write SAF).",
             color = EnktelTextDim, fontSize = 13.sp,
         )
+        val overCap by graph.settings.downloadOverCap.collectAsStateWithLifecycle(initialValue = false)
+        FocusButton(
+            "Try beyond the connection limit: ${if (overCap) "ON" else "off"}",
+            accent = overCap,
+            onClick = {
+                scope.launch {
+                    // Switching it on is asking to try again, so lines that
+                    // refused before get another chance.
+                    if (!overCap) graph.settings.clearOverCapRefused()
+                    graph.settings.setDownloadOverCap(!overCap)
+                }
+            },
+        )
+        Text(
+            "Experimental. Lets a download open one more connection than your line's declared limit, " +
+                "which some panels only enforce on live streams. The first time your provider refuses it, " +
+                "EnkTel stops trying on that line for good. Never used while something is playing. " +
+                "Exceeding the limit may be against your provider's terms and could get the line flagged.",
+            color = EnktelTextDim, fontSize = 13.sp,
+        )
         val wifiOnly by graph.settings.downloadsWifiOnly.collectAsStateWithLifecycle(
             initialValue = BuildConfig.FLAVOR == "mobile",
         )

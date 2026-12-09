@@ -164,4 +164,27 @@ object DownloadBudget {
         val floor = lineStreams.coerceAtLeast(1)
         return if (multiplexed) floor.coerceAtLeast(MAX_STREAMS) else floor
     }
+
+    /**
+     * Streams for one download once the opt-in over-cap probe has had its say.
+     *
+     * A line's `max_connections` is what the panel *declares*; some panels
+     * only enforce it on live streams, or count a ranged VOD request
+     * differently. The only way to find out is to ask, so when the viewer has
+     * opted in this adds exactly one connection beyond the plan — never more —
+     * and the first refusal from that panel ([refused]) ends the experiment
+     * for good. Never while something is playing: the extra socket must not
+     * be the one that costs the viewer their stream.
+     */
+    fun overCapStreams(
+        planned: Int,
+        maxConnections: Int,
+        enabled: Boolean,
+        refused: Boolean,
+        playbackActive: Boolean,
+    ): Int {
+        val base = planned.coerceAtLeast(1)
+        if (!enabled || refused || playbackActive || maxConnections <= 0) return base
+        return (base + 1).coerceAtMost(MAX_STREAMS)
+    }
 }

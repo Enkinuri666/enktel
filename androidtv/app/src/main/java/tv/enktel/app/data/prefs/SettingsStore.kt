@@ -286,6 +286,11 @@ class SettingsStore(private val context: Context) {
     //                   means "use the app's default (app-scoped external
     //                   Movies dir)".
     private val DOWNLOAD_ENGINE = stringPreferencesKey("download_engine")
+    // Opt-in: let a download try one connection beyond the line's declared
+    // cap. Off by default. Profiles whose panel refused it are remembered so
+    // the probe never runs against them again.
+    private val DOWNLOAD_OVER_CAP = booleanPreferencesKey("download_over_cap")
+    private val OVER_CAP_REFUSED = stringSetPreferencesKey("download_over_cap_refused")
     private val DOWNLOAD_FOLDER_URI = stringPreferencesKey("download_folder_uri")
 
     // v1.34.0 — Netflix-style hover auto-trailers on the Movies/Series grids.
@@ -586,6 +591,18 @@ class SettingsStore(private val context: Context) {
     val downloadEngine: Flow<String> = context.dataStore.data.map { it[DOWNLOAD_ENGINE] ?: "auto" }
     suspend fun setDownloadEngine(v: String) = context.dataStore.edit { it[DOWNLOAD_ENGINE] = v }
     suspend fun downloadEngineNow(): String = downloadEngine.first()
+
+    val downloadOverCap: Flow<Boolean> = context.dataStore.data.map { it[DOWNLOAD_OVER_CAP] ?: false }
+    suspend fun setDownloadOverCap(v: Boolean) = context.dataStore.edit { it[DOWNLOAD_OVER_CAP] = v }
+    suspend fun downloadOverCapNow(): Boolean = downloadOverCap.first()
+
+    val overCapRefused: Flow<Set<String>> = context.dataStore.data.map { it[OVER_CAP_REFUSED] ?: emptySet() }
+    suspend fun overCapRefusedNow(): Set<String> = overCapRefused.first()
+    suspend fun markOverCapRefused(profileId: Long) = context.dataStore.edit {
+        it[OVER_CAP_REFUSED] = (it[OVER_CAP_REFUSED] ?: emptySet()) + profileId.toString()
+    }
+    /** Turning the probe back on is the viewer asking to try again. */
+    suspend fun clearOverCapRefused() = context.dataStore.edit { it.remove(OVER_CAP_REFUSED) }
     val downloadFolderUri: Flow<String> = context.dataStore.data.map { it[DOWNLOAD_FOLDER_URI].orEmpty() }
     suspend fun setDownloadFolderUri(v: String) = context.dataStore.edit { it[DOWNLOAD_FOLDER_URI] = v.trim() }
     suspend fun downloadFolderUriNow(): String = downloadFolderUri.first()
