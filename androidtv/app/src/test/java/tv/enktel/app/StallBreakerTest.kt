@@ -211,9 +211,13 @@ class StallBreakerTest {
         val b = StallBreaker(big)
         b.startConnection(0)
         var now = 0L
-        while (now < StallBreaker.GRACE_MS + StallBreaker.SAMPLE_MS) {
+        // Strictly inside the window: the instant it closes is the instant a
+        // verdict is due, and that is a different test.
+        val window = StallBreaker.GRACE_MS + StallBreaker.SAMPLE_MS
+        while (now + 1000 < window) {
             now += 1000
-            assertFalse("judged at ${now}ms", b.sample(0, now))
+            assertFalse("judged at ${now}ms, before the window closed", b.sample(0, now))
         }
+        assertTrue("the window should close on the next read", b.sample(0, window))
     }
 }
