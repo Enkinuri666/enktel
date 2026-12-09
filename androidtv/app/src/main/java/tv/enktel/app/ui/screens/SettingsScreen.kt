@@ -989,6 +989,7 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
                 }
             },
         )
+        val refusedLines by graph.settings.overCapRefused.collectAsStateWithLifecycle(initialValue = emptySet())
         Text(
             "Experimental. Lets a download open one more connection than your line's declared limit, " +
                 "which some panels only enforce on live streams. The first time your provider refuses it, " +
@@ -996,6 +997,18 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
                 "Exceeding the limit may be against your provider's terms and could get the line flagged.",
             color = EnktelTextDim, fontSize = 13.sp,
         )
+        if (overCap) {
+            Text(
+                if (refusedLines.isEmpty()) {
+                    "Status: active. No provider has refused the extra connection yet."
+                } else {
+                    "Status: ${refusedLines.size} line(s) refused the extra connection and are no " +
+                        "longer being tried. Switch this off and on again to give them another go."
+                },
+                color = if (refusedLines.isEmpty()) EnktelOk else EnktelBlue,
+                fontSize = 13.sp,
+            )
+        }
         val wifiOnly by graph.settings.downloadsWifiOnly.collectAsStateWithLifecycle(
             initialValue = BuildConfig.FLAVOR == "mobile",
         )

@@ -651,6 +651,10 @@ class DownloadHub(
      * Same order as everywhere else — provider, then device-wide, then the app
      * default. See [tv.enktel.app.data.net.UserAgents].
      */
+    /** Highest rate written to the line's memory this process, so a steady
+     *  download isn't writing to DataStore every window. */
+    @Volatile private var lastNotedRate: Long = 0
+
     private suspend fun userAgentFor(profileId: Long): String =
         tv.enktel.app.data.net.UserAgents.effective(
             profile = runCatching { profiles.byId(profileId)?.userAgent.orEmpty() }
@@ -692,6 +696,15 @@ class DownloadHub(
             maxStreams = probing,
             resumeState = resumeState,
             lineCap = if (probing > streams) lineCap else 0,
+            lineBestBps = runCatching { settings.lineBestBpsNow(entry.profileId) }.getOrDefault(0L),
+            onRateObserved = { bps ->
+                // Throttled hard: only a rate worth remembering is written,
+                // and only when it beats what is already stored.
+                if (bps > lastNotedRate) {
+                    lastNotedRate = bps
+                    scope.launch { runCatching { settings.noteLineRate(entry.profileId, bps) } }
+                }
+            },
             onOverCapRefused = {
                 android.util.Log.i("DownloadHub", "panel refused over-cap connection; probe off for profile ${entry.profileId}")
                 scope.launch { runCatching { settings.markOverCapRefused(entry.profileId) } }
