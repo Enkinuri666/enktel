@@ -7,92 +7,168 @@ import org.junit.Test
 import tv.enktel.app.data.download.StallBreaker
 
 /**
- * The bad-delivery-node breaker.
+ * The breaker that hangs up on a download connection worth replacing.
  *
- * The case it was written for: one episode downloading at 34 KB/s for hours
- * while a film on the same line ran at megabytes a second. Nothing failed, so
- * nothing retried.
+ * Two real cases drive these: one episode downloading at 34 KB/s for hours
+ * while a film on the same line ran at megabytes, and a film that opened at
+ * 3.2-3.5 MB/s and settled at 1.2-1.4. Neither ever failed, so nothing ever
+ * retried.
+ *
+ * Every test drives wall-clock time by hand. Nothing here opens a socket.
  */
 class StallBreakerTest {
 
     private val big = 500L * 1024 * 1024
+    private val mb = 1024L * 1024
 
-    /** Feed a steady rate for a stretch of wall clock; returns when it broke. */
-    private fun run(
-        breaker: StallBreaker,
-        bytesPerSecond: Long,
-        seconds: Int,
-        startAt: Long = 0L,
-    ): Long? {
-        breaker.startConnection(startAt)
-        for (sec in 1..seconds) {
-            val now = startAt + sec * 1000L
-            if (breaker.sample(bytesPerSecond.toInt(), now)) return now
+    /** A clock and a connection, fed at whatever rates a test asks for. */
+    private class Line(val breaker: StallBreaker) {
+        var now = 0L
+        var breaks = 0
+
+        /** Run at [bps] for [seconds]; returns true if it broke in that time. */
+        fun run(bps: Long, seconds: Int): Boolean {
+            var broke = false
+            repeat(seconds) {
+                now += 1000
+                if (breaker.sample(bps.toInt(), now)) {
+                    broke = true
+                    breaks++
+                    // What the downloader does next: a new connection, whose
+                    // window starts now.
+                    breaker.startConnection(now)
+                }
+            }
+            return broke
         }
-        return null
     }
 
+    private fun line(remaining: Long = big) =
+        Line(StallBreaker(remaining)).also { it.breaker.startConnection(0) }
+
+    // ---- The bad node ------------------------------------------------------
+
     @Test
-    fun `a node stuck on the floor is dropped once the window is up`() {
-        val b = StallBreaker(big)
-        val brokeAt = run(b, 34L * 1024, seconds = 120)
-        assertTrue("should have re-dialled a 34 KB/s node", brokeAt != null)
-        assertEquals(1, b.redialCount)
+    fun `a node stuck on the floor is dropped`() {
+        val l = line()
+        assertTrue(l.run(34 * 1024L, seconds = 120))
+        assertTrue(l.breaker.redialCount >= 1)
     }
 
     @Test
     fun `it waits out the grace and sample windows before judging`() {
-        val b = StallBreaker(big)
-        val brokeAt = run(b, 34L * 1024, seconds = 120)!!
+        val l = line()
+        var firstBreak = 0L
+        repeat(200) {
+            l.now += 1000
+            if (firstBreak == 0L && l.breaker.sample(34 * 1024, l.now)) firstBreak = l.now
+        }
+        assertTrue("never judged at all", firstBreak > 0)
         assertTrue(
-            "broke after only ${brokeAt}ms",
-            brokeAt >= StallBreaker.GRACE_MS + StallBreaker.SAMPLE_MS,
+            "judged after only ${firstBreak}ms",
+            firstBreak >= StallBreaker.GRACE_MS + StallBreaker.SAMPLE_MS,
         )
     }
 
     @Test
-    fun `a healthy node is never dropped`() {
-        val b = StallBreaker(big)
-        assertEquals(null, run(b, 2L * 1024 * 1024, seconds = 600))
-        assertEquals(0, b.redialCount)
+    fun `a healthy connection is never dropped`() {
+        val l = line()
+        assertFalse(l.run(2 * mb, seconds = 900))
+        assertEquals(0, l.breaker.redialCount)
     }
 
     @Test
-    fun `a rate just over the floor is left alone`() {
-        val b = StallBreaker(big)
-        assertEquals(null, run(b, StallBreaker.FLOOR_BPS + 1024, seconds = 300))
+    fun `a modest but steady rate is left alone`() {
+        // Over the floor, and never fast enough for decay to mean anything.
+        val l = line()
+        assertFalse(l.run(StallBreaker.FLOOR_BPS + 8 * 1024, seconds = 600))
+    }
+
+    // ---- Shaping -----------------------------------------------------------
+
+    @Test
+    fun `a connection shaped to a third of its own best is replaced`() {
+        val l = line()
+        assertFalse("3.5 MB/s is not a problem", l.run(3_500_000, seconds = 120))
+        assertTrue("shaped to 1.2 MB/s and stayed there", l.run(1_200_000, seconds = 120))
     }
 
     @Test
-    fun `a slow start that comes good does not count against the connection`() {
-        val b = StallBreaker(big)
-        // Under the floor, but only for part of the first window.
+    fun `the real measured decay is caught`() {
+        // The numbers off the device: opens at 3.2-3.5, settles at 1.2-1.4.
+        val l = line()
+        l.run(3_200_000, seconds = 120)
+        assertTrue(l.run(1_400_000, seconds = 120))
+    }
+
+    @Test
+    fun `an ordinary dip is not shaping`() {
+        val l = line()
+        l.run(3 * mb, seconds = 120)
+        // Two thirds of best: variance, not a shaped connection.
+        assertFalse(l.run(2 * mb, seconds = 120))
+    }
+
+    @Test
+    fun `decay is ignored when the best rate was never much`() {
+        val l = line()
+        // Best stays under DECAY_MIN_BEST_BPS, so only the floor can fire —
+        // and this never reaches it.
+        l.run(400 * 1024L, seconds = 120)
+        assertFalse(l.run(300 * 1024L, seconds = 120))
+    }
+
+    // ---- Knowing when to stop ---------------------------------------------
+
+    @Test
+    fun `it stands down when replacing the connection buys nothing`() {
+        val l = line()
+        // Every node serves the same 34 KB/s: the line is the slow part.
+        l.run(34 * 1024L, seconds = 600)
+        assertFalse("should have stopped re-dialling", l.breaker.armed)
+        assertTrue("gave more than one node a chance", l.breaks >= 2)
+    }
+
+    @Test
+    fun `it keeps renewing while renewing keeps working`() {
+        // A panel that bursts every new connection for a minute and then
+        // shapes it — which is what a long download actually meets, and the
+        // whole reason to renew rather than to give up.
+        val b = StallBreaker(4L * 1024 * mb)
         b.startConnection(0)
         var now = 0L
-        repeat(10) { now += 1000; b.sample((20L * 1024).toInt(), now) }
-        // Then healthy for a long stretch.
-        repeat(300) {
+        var ageSeconds = 0
+        var renewals = 0
+        repeat(3_000) {
+            val rate = if (ageSeconds < 60) 3 * mb else 1_200_000L
             now += 1000
-            assertFalse(b.sample((3L * 1024 * 1024).toInt(), now))
+            ageSeconds++
+            if (b.sample(rate.toInt(), now)) {
+                renewals++
+                b.startConnection(now)
+                ageSeconds = 0
+            }
         }
-        assertEquals(0, b.redialCount)
+        assertTrue("renewed only $renewals times in 50 minutes", renewals > 10)
+        assertTrue("a renewal that pays for itself must not cost budget", b.armed)
+        assertEquals("productive renewals should be refunded", 0, b.redialCount)
     }
 
     @Test
-    fun `it gives up on re-dialling once the line itself is the slow part`() {
-        val b = StallBreaker(big)
-        repeat(StallBreaker.MAX_REDIALS) {
-            assertTrue(b.armed)
-            assertTrue(run(b, 34L * 1024, seconds = 120) != null)
-        }
-        assertFalse("every node was slow; that is the line", b.armed)
-        assertEquals(StallBreaker.MAX_REDIALS, b.redialCount)
+    fun `a hopeless line cannot burn more than the re-dial budget`() {
+        val l = line()
+        l.run(34 * 1024L, seconds = 3_600)
+        assertTrue(
+            "re-dialled ${l.breaks} times",
+            l.breaks <= StallBreaker.MAX_REDIALS,
+        )
     }
+
+    // ---- Not worth it ------------------------------------------------------
 
     @Test
     fun `a nearly finished download is not worth re-dialling`() {
-        val b = StallBreaker(StallBreaker.MIN_REMAINING_BYTES - 1)
-        assertFalse(b.armed)
+        assertFalse(StallBreaker(StallBreaker.MIN_REMAINING_BYTES - 1).armed)
     }
 
     @Test
@@ -101,7 +177,16 @@ class StallBreakerTest {
     }
 
     @Test
-    fun `the reported rate is what was actually measured`() {
+    fun `an unarmed breaker never breaks`() {
+        val l = Line(StallBreaker(StallBreaker.MIN_REMAINING_BYTES - 1))
+            .also { it.breaker.startConnection(0) }
+        assertFalse(l.run(1024, seconds = 600))
+    }
+
+    // ---- Arithmetic --------------------------------------------------------
+
+    @Test
+    fun `the reported rate is what was measured`() {
         val b = StallBreaker(big)
         b.startConnection(0)
         b.sample(100_000, 1_000)
@@ -113,5 +198,22 @@ class StallBreakerTest {
         val b = StallBreaker(big)
         b.startConnection(5_000)
         assertEquals(0L, b.rateBps(5_000))
+    }
+
+    @Test
+    fun `a connection that never delivers a byte is still judged`() {
+        val l = line()
+        assertTrue(l.run(0, seconds = 120))
+    }
+
+    @Test
+    fun `nothing is judged before a window has closed`() {
+        val b = StallBreaker(big)
+        b.startConnection(0)
+        var now = 0L
+        while (now < StallBreaker.GRACE_MS + StallBreaker.SAMPLE_MS) {
+            now += 1000
+            assertFalse("judged at ${now}ms", b.sample(0, now))
+        }
     }
 }
