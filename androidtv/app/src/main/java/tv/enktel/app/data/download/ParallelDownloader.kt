@@ -70,10 +70,12 @@ import kotlin.math.min
  * where hammering it with four never would.
  *
  * Targets both a plain File (app-scoped external storage, USB, legacy public
- * folder) and a SAF DocumentFile (user-picked folder). File targets support
- * positional writes and therefore full parallelism + mid-file resume; SAF
- * targets stream sequentially (the SAF OutputStream API has no positional
- * write) and resume by appending.
+ * folder) and a SAF DocumentFile (user-picked folder). Both get positional
+ * writes, and therefore full parallelism and mid-file resume, wherever the
+ * target can take them: a File always, a SAF document whenever its provider
+ * hands out a read-write descriptor, which a provider over local storage
+ * does. A provider that only streams falls back to sequential writes and
+ * resumes by appending, as every SAF download used to.
  */
 class ParallelDownloader(
     private val app: Context,
@@ -223,6 +225,17 @@ class ParallelDownloader(
     data class Handle(val cancel: () -> Unit, val pause: () -> Unit)
 
     /** One contiguous byte range and how far into it we've got. */
+    /**
+     * Raised to abandon a connection that is moving data far too slowly.
+     *
+     * An IOException so every existing retry path treats it as what it is —
+     * a transfer that has to be made again — but handled explicitly in
+     * [fetchSegment], because it is not a failure and must not spend the
+     * chunk's error budget.
+     */
+    private class SlowEdge(rateBps: Long) :
+        java.io.IOException("Edge serving ${rateBps / 1024} KB/s; re-dialling")
+
     private class Segment(val start: Long, val end: Long, @Volatile var done: Long) {
         /** Absolute offset of the next byte to fetch. */
         val cursor: Long get() = start + done
@@ -246,8 +259,20 @@ class ParallelDownloader(
          *  (SAF providers don't reliably expose it). -1 skips the check. */
         fun freeSpaceBytes(): Long
 
+        /**
+         * Whether this target can be written at arbitrary offsets, which is
+         * what lets several range workers share one file.
+         *
+         * Asked before the download is planned, because it decides whether
+         * the file is split at all. For SAF this means actually trying the
+         * provider: a `DocumentsProvider` may sit on local storage, which
+         * handles random access fine, or on something that only streams.
+         */
+        fun positionalCapable(): Boolean
+
         data class FileTarget(val file: File) : Target {
             override val displayPath: String get() = file.absolutePath
+            override fun positionalCapable(): Boolean = true
             override fun existingLength(): Long = if (file.exists()) file.length() else 0L
             override fun freeSpaceBytes(): Long = try {
                 val dir = file.parentFile ?: return -1L
@@ -267,7 +292,30 @@ class ParallelDownloader(
             // mount — and there's no portable way to ask it for free space.
             // Unknown is honest; the write will surface ENOSPC if it comes to it.
             override fun freeSpaceBytes(): Long = -1L
+
+            /**
+             * Opening the descriptor read-write is the only honest test: a
+             * provider advertises nothing about random access, and the ones
+             * that cannot do it throw here rather than later, mid-download.
+             * The descriptor is closed again immediately — this is a question,
+             * not the write itself.
+             */
+            override fun positionalCapable(): Boolean = try {
+                ctx.contentResolver.openFileDescriptor(doc.uri, "rw")?.use { true } ?: false
+            } catch (_: Throwable) { false }
+
             override suspend fun openWrite(sizeBytes: Long, appendFrom: Long): Writer? {
+                // appendFrom < 0 is the caller saying it has planned a
+                // positional download and needs a writer that can deliver one.
+                if (appendFrom < 0) {
+                    val pfd = try {
+                        ctx.contentResolver.openFileDescriptor(doc.uri, "rw")
+                    } catch (_: Throwable) { null }
+                    if (pfd != null) return PfdWriter(pfd, sizeBytes)
+                    // The provider changed its mind between the probe and now.
+                    // Fall through to the sequential writer from byte 0, which
+                    // is always correct, only slower.
+                }
                 // "wa" = write-append. Most DocumentsProviders support it; the
                 // ones that don't throw, and returning null tells the caller to
                 // fall back to a clean restart from byte 0.
@@ -319,6 +367,52 @@ class ParallelDownloader(
         override fun close() {
             try { channel.force(false) } catch (_: Throwable) {}
             try { raf.close() } catch (_: Throwable) {}
+        }
+    }
+
+    /**
+     * Positional writer over a SAF document, by way of its file descriptor.
+     *
+     * A `DocumentsProvider` backed by local storage — which is what the
+     * folder the viewer picked almost always is — hands out a real descriptor,
+     * and a [FileChannel] on it takes positional writes exactly like a plain
+     * file. Without this every download to a chosen folder was single-stream
+     * no matter what the line allowed, because the only SAF writer was an
+     * append-only [OutputStream].
+     */
+    private class PfdWriter(
+        private val pfd: android.os.ParcelFileDescriptor,
+        sizeBytes: Long,
+    ) : Writer {
+        private val out = java.io.FileOutputStream(pfd.fileDescriptor)
+        private val channel: FileChannel = out.channel
+        private var seqPos = 0L
+        override val supportsParallel: Boolean = true
+
+        init {
+            // Lay the file out at full size so range workers never race to
+            // extend it. Best-effort: a provider that refuses still works,
+            // the writes just extend the file as they land.
+            if (sizeBytes > 0) {
+                runCatching { android.system.Os.ftruncate(pfd.fileDescriptor, sizeBytes) }
+            }
+        }
+
+        override fun writeAt(offset: Long, buf: ByteArray, len: Int) {
+            val bb = ByteBuffer.wrap(buf, 0, len)
+            var pos = offset
+            while (bb.hasRemaining()) pos += channel.write(bb, pos)
+        }
+
+        override fun writeSequential(buf: ByteArray, len: Int) {
+            writeAt(seqPos, buf, len)
+            seqPos += len
+        }
+
+        override fun close() {
+            try { channel.force(false) } catch (_: Throwable) {}
+            try { out.close() } catch (_: Throwable) {}
+            try { pfd.close() } catch (_: Throwable) {}
         }
     }
 
@@ -408,10 +502,23 @@ class ParallelDownloader(
                 // on disk. Either check failing just costs us a restart.
                 val saved = decodeState(resumeState, total)
                 val onDisk = target.existingLength()
+
+                // A download already part-written by the sequential SAF writer
+                // has only its real bytes on disk, not a full-size file. It has
+                // to keep being written that way: switching it to positional
+                // now would fail the resume check below and throw away every
+                // byte of it. New downloads get the faster shape; one in flight
+                // keeps the shape it started in.
+                val sequentialPartial = saved != null &&
+                    total > 0 &&
+                    onDisk in 1 until total &&
+                    onDisk == saved.sumOf { it.done }
+                val positional = target.positionalCapable() && !sequentialPartial
+
                 val resumable = saved != null &&
                     total > 0 &&
                     probe.acceptsRanges &&
-                    onDisk >= (if (target is Target.FileTarget) total else saved.sumOf { it.done })
+                    onDisk >= (if (positional) total else saved.sumOf { it.done })
 
                 // Fail before the transfer, not two gigabytes into it.
                 //
@@ -441,12 +548,19 @@ class ParallelDownloader(
                     // assertion, which is the sort of thing that quietly turns
                     // into a crash when the surrounding logic is edited.
                     resumable -> saved
-                    total > 0 && probe.acceptsRanges && total >= PARALLEL_MIN_BYTES && streams > 1 ->
+                    total > 0 && probe.acceptsRanges && total >= PARALLEL_MIN_BYTES &&
+                        streams > 1 && positional ->
                         planSegments(total, streams)
                     else -> listOf(Segment(0, max(total - 1, 0), 0))
                 }
 
-                val appendFrom = if (resumable && target is Target.SafTarget) segments.sumOf { it.done } else 0L
+                // Negative asks the target for a positional writer; zero and
+                // above are byte offsets for the sequential one.
+                val appendFrom = when {
+                    positional -> -1L
+                    resumable && target is Target.SafTarget -> segments.sumOf { it.done }
+                    else -> 0L
+                }
                 val sink = target.openWrite(total, appendFrom)
                     ?: run {
                         // SAF provider refused append — restart cleanly.
@@ -793,12 +907,17 @@ class ParallelDownloader(
         var attempt = 0
         var rounds = 0
         var lastError: Throwable? = null
+        // Shared across every attempt on this chunk, so the re-dial budget is
+        // spent once rather than renewed by each reconnect.
+        val breaker = StallBreaker(seg.length - seg.done)
         while (attempt < maxAttempts && rounds++ < MAX_SEGMENT_ROUNDS) {
             if (pause.paused) return
             if (seg.complete && !rangeless) return
             val before = seg.done
             try {
-                throttle.withSlot { fetchOnce(url, ua, seg, writer, positional, ticker, pause, rangeless, multiSegment) }
+                throttle.withSlot {
+                    fetchOnce(url, ua, seg, writer, positional, ticker, pause, rangeless, multiSegment, breaker)
+                }
                 val moved = seg.done - before
                 if (rangeless || seg.complete || pause.paused) {
                     throttle.noteHealthy(moved)
@@ -820,6 +939,20 @@ class ParallelDownloader(
                 attempt = 0
             } catch (ce: CancellationException) {
                 throw ce
+            } catch (slow: SlowEdge) {
+                // Not a failure: the bytes so far are on disk and the cursor
+                // moved with them. Dial again for a different delivery node
+                // and leave the error budget untouched, because nothing went
+                // wrong — this chunk is simply being fetched from somewhere
+                // better.
+                if (pause.paused) return
+                // Deliberately not recorded as lastError: if the loop does run
+                // out of rounds, "the server was slow" is not the reason the
+                // download failed, and it would read like one.
+                android.util.Log.i("ParallelDownloader", "re-dialling: ${slow.message}")
+                throttle.noteHealthy(seg.done - before)
+                attempt = 0
+                delay(500)
             } catch (t: Throwable) {
                 if (pause.paused) return
                 lastError = t
@@ -849,6 +982,7 @@ class ParallelDownloader(
         url: String, ua: String, seg: Segment, writer: Writer,
         positional: Boolean, ticker: ProgressTicker, pause: PauseFlag,
         rangeless: Boolean, multiSegment: Boolean,
+        breaker: StallBreaker? = null,
     ) {
         val builder = Request.Builder().url(url)
             .header("User-Agent", ua)
@@ -880,6 +1014,10 @@ class ParallelDownloader(
             }
             val input = r.body.byteStream()
             val buf = ByteArray(READ_BUFFER_BYTES)
+            // A rangeless transfer cannot be re-dialled: the replacement would
+            // replay from byte 0 over bytes already written.
+            val watch = if (rangeless) null else breaker?.takeIf { it.armed }
+            watch?.startConnection(System.currentTimeMillis())
             while (true) {
                 if (pause.paused) return
                 val n = input.read(buf)
@@ -887,6 +1025,12 @@ class ParallelDownloader(
                 if (positional) writer.writeAt(seg.cursor, buf, n) else writer.writeSequential(buf, n)
                 seg.done += n
                 ticker.add(n)
+                if (watch != null) {
+                    val now = System.currentTimeMillis()
+                    // The bytes already written stay written, and the cursor
+                    // has moved with them, so the retry resumes exactly here.
+                    if (watch.sample(n, now)) throw SlowEdge(watch.rateBps(now))
+                }
             }
         }
     }
