@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.enktel.app.data.pair.LoginHandoff
+import tv.enktel.app.data.pair.LoginHandoffServer
 
 /**
  * The pure half of signing in from a phone.
@@ -196,5 +197,60 @@ class LoginHandoffTest {
         val s = LoginHandoff.submission(null, null, null, null)
         assertEquals("", s.pasted)
         assertTrue(s.isEmpty)
+    }
+
+    // ── the typed address ──────────────────────────────────────────────
+
+    @Test
+    fun `a pin is six digits`() {
+        repeat(50) {
+            val pin = LoginHandoff.newPin()
+            assertEquals(6, pin.length)
+            assertTrue(pin.all { it.isDigit() })
+        }
+    }
+
+    @Test
+    fun `pins are not all the same`() {
+        assertTrue((1..40).map { LoginHandoff.newPin() }.toSet().size > 1)
+    }
+
+    @Test
+    fun `the right pin matches`() {
+        val pin = LoginHandoff.newPin()
+        assertTrue(LoginHandoff.pinMatches(pin, pin))
+    }
+
+    @Test
+    fun `a wrong pin does not match`() {
+        assertFalse(LoginHandoff.pinMatches("123456", "123457"))
+        assertFalse(LoginHandoff.pinMatches("123456", "12345"))
+        assertFalse(LoginHandoff.pinMatches("123456", ""))
+    }
+
+    @Test
+    fun `no pin is set before a sign-in opens`() {
+        assertFalse(LoginHandoff.pinMatches("", ""))
+        assertFalse(LoginHandoff.pinMatches("", "123456"))
+    }
+
+    @Test
+    fun `a started sign-in carries both a token and a pin`() {
+        val server = LoginHandoffServer()
+        val run = server.start(ip = "127.0.0.1", port = 0, deviceName = "Telly") {
+            LoginHandoff.Outcome.Rejected("no")
+        }
+        assertTrue(run != null)
+        try {
+            assertEquals(6, run!!.pin.length)
+            assertTrue(run.token.length >= 32)
+            assertTrue(run.qr.contains(run.token))
+            // The typed address is the bare host and port: no token, which is
+            // exactly why the PIN exists.
+            assertFalse(run.human.contains(run.token))
+            assertFalse(run.human.contains(run.pin))
+        } finally {
+            server.stop()
+        }
     }
 }

@@ -34,7 +34,22 @@ import kotlin.concurrent.thread
 class LoginHandoffServer {
 
     /** What the television needs to draw on screen. */
-    data class Started(val ip: String, val port: Int, val token: String, val startedAt: Long) {
+    data class Started(
+        val ip: String,
+        val port: Int,
+        val token: String,
+        /**
+         * The six digits a viewer types after reaching the address by hand.
+         *
+         * The QR code carries the token and needs no PIN. This is for the
+         * viewer who reads the address off the screen instead — which the
+         * screen invites them to do, and which returned "Nothing here" until
+         * this existed, because a typed address reaches `/` and `/` carries
+         * no token.
+         */
+        val pin: String,
+        val startedAt: Long,
+    ) {
         /** The URL encoded into the QR code. */
         val qr: String get() = LoginHandoff.qrPayload(ip, port, token)
 
@@ -46,10 +61,18 @@ class LoginHandoffServer {
     private var pool: ExecutorService? = null
 
     @Volatile private var token: String = ""
+
+    /** Stands in for the token when the address was typed rather than scanned. */
+    @Volatile private var pin: String = ""
+
+    /** Handed out once a PIN has been accepted, so the form can post back. */
+    @Volatile private var session: String = ""
+
     @Volatile private var onSubmit: ((LoginHandoff.Submission) -> LoginHandoff.Outcome)? = null
     @Volatile private var deviceName: String = "EnkTel"
 
     private val wrongTokens = AtomicInteger(0)
+    private val wrongPins = AtomicInteger(0)
     @Volatile private var lockedOut = false
 
     val running: Boolean get() = socket?.isClosed == false
@@ -72,7 +95,10 @@ class LoginHandoffServer {
         this.onSubmit = onSubmit
         this.deviceName = deviceName.ifBlank { "EnkTel" }
         token = LoginHandoff.newToken()
+        pin = LoginHandoff.newPin()
+        session = LoginHandoff.newToken()
         wrongTokens.set(0)
+        wrongPins.set(0)
         lockedOut = false
 
         // Preferred port, then whatever the OS will give us: another copy of
@@ -91,7 +117,7 @@ class LoginHandoffServer {
                 }
             }
         }
-        return Started(ip, actualPort, token, nowMs)
+        return Started(ip, actualPort, token, pin, nowMs)
     }
 
     fun stop() {
@@ -102,6 +128,8 @@ class LoginHandoffServer {
         // Cleared so a stopped server cannot be talked to by a request that
         // was already in flight.
         token = ""
+        pin = ""
+        session = ""
         onSubmit = null
     }
 
@@ -129,35 +157,71 @@ class LoginHandoffServer {
                 val path = parts[1].substringBefore('?')
 
                 var length = 0
+                var cookie = ""
                 while (true) {
                     val header = readLine(input) ?: break
                     if (header.isEmpty()) break
-                    if (header.startsWith("Content-Length:", ignoreCase = true)) {
-                        length = header.substringAfter(':').trim().toIntOrNull() ?: 0
+                    when {
+                        header.startsWith("Content-Length:", ignoreCase = true) ->
+                            length = header.substringAfter(':').trim().toIntOrNull() ?: 0
+                        header.startsWith("Cookie:", ignoreCase = true) ->
+                            cookie = header.substringAfter(':').trim()
                     }
                 }
 
-                if (lockedOut) { send(out, 403, "Forbidden", page("Closed", "<p>This sign-in link is closed. Start it again on the television.</p>")); return@runCatching }
-
-                val expected = token
-                if (expected.isBlank()) { send(out, 404, "Not Found", page("Closed", "<p>This sign-in link has expired.</p>")); return@runCatching }
-
-                val offered = LoginHandoff.tokenInPath(path)
-                if (offered == null) {
-                    // Someone, or something, reached the port without the QR
-                    // code. Say nothing useful.
-                    send(out, 404, "Not Found", page("Not found", "<p>Nothing here.</p>"))
+                if (lockedOut) {
+                    send(out, 403, "Forbidden", page("Closed", CLOSED_BODY))
                     return@runCatching
                 }
-                if (!LoginHandoff.tokenMatches(expected, offered)) {
+                if (token.isBlank()) {
+                    send(out, 404, "Not Found", page("Closed", EXPIRED_BODY))
+                    return@runCatching
+                }
+
+                // Two ways to be let in: the token in the path, which only the QR
+                // code carries, or a cookie this server handed out after the PIN.
+                val offered = LoginHandoff.tokenInPath(path)
+                if (offered != null && !LoginHandoff.tokenMatches(token, offered)) {
                     if (wrongTokens.incrementAndGet() >= MAX_WRONG_TOKENS) lockedOut = true
                     send(out, 403, "Forbidden", page("Not found", "<p>That link is not valid.</p>"))
                     return@runCatching
                 }
+                val byToken = offered != null
+                val byCookie = LoginHandoff.tokenMatches(session, cookieValue(cookie))
+                val authorised = byToken || byCookie
+                // The form posts back to wherever it was served from, so a
+                // scanned session stays on its token and a typed one stays on
+                // the cookie. Neither has to know about the other.
+                val action = if (byToken) path else "/"
 
-                when (method) {
-                    "GET", "HEAD" -> send(out, 200, "OK", formPage(offered, null, null))
-                    "POST" -> {
+                when {
+                    // The PIN, from the page a typed address lands on.
+                    path == PIN_PATH && method == "POST" -> {
+                        val supplied = formValue(readBody(input, length), "pin")
+                        if (LoginHandoff.pinMatches(pin, supplied)) {
+                            sendRedirect(out, "/", session)
+                        } else {
+                            if (wrongPins.incrementAndGet() >= MAX_WRONG_PINS) lockedOut = true
+                            send(out, 200, "OK", pinPage("That code is not right."))
+                        }
+                    }
+
+                    // Reached by hand, with nothing to prove it was this
+                    // television. Ask for the six digits on the screen.
+                    !authorised -> when (method) {
+                        "GET", "HEAD" -> send(out, 200, "OK", pinPage(null))
+                        else -> send(out, 405, "Method Not Allowed", page("Not allowed", "<p>Nothing here.</p>"))
+                    }
+
+                    method == "GET" || method == "HEAD" -> send(
+                        out, 200, "OK", formPage(action, null, null),
+                        // A scanned arrival gets the cookie too, so that
+                        // anything it posts later is authorised without the
+                        // token having to survive a redirect.
+                        extra = if (byToken) listOf(sessionCookie(session)) else emptyList(),
+                    )
+
+                    method == "POST" -> {
                         val body = readBody(input, length)
                         val submission = LoginHandoff.submission(
                             pasted = formValue(body, "pasted"),
@@ -166,7 +230,10 @@ class LoginHandoffServer {
                             name = formValue(body, "name"),
                         )
                         if (submission.isEmpty) {
-                            send(out, 200, "OK", formPage(offered, null, "Fill in the server address, or a username and password."))
+                            send(
+                                out, 200, "OK",
+                                formPage(action, null, "Fill in the server address, or a username and password."),
+                            )
                             return@runCatching
                         }
                         val outcome = runCatching { onSubmit?.invoke(submission) }.getOrNull()
@@ -174,16 +241,30 @@ class LoginHandoffServer {
                             is LoginHandoff.Outcome.Added ->
                                 send(out, 200, "OK", donePage(outcome.profileName))
                             is LoginHandoff.Outcome.Rejected ->
-                                send(out, 200, "OK", formPage(offered, submission, outcome.reason))
+                                send(out, 200, "OK", formPage(action, submission, outcome.reason))
                             null ->
-                                send(out, 503, "Service Unavailable", page("Closed", "<p>The television stopped listening. Start the sign-in again there.</p>"))
+                                send(out, 503, "Service Unavailable", page("Closed", STOPPED_BODY))
                         }
                     }
+
                     else -> send(out, 405, "Method Not Allowed", page("Not allowed", "<p>Nothing here.</p>"))
                 }
             }.onFailure { Log.d(TAG, "handoff request failed: ${it.message}") }
         }
     }
+
+    /** The pairing cookie's value out of a `Cookie:` header, or blank. */
+    private fun cookieValue(header: String): String =
+        header.split(';')
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("$COOKIE=") }
+            ?.substringAfter('=')
+            .orEmpty()
+
+    private fun sessionCookie(value: String) =
+        // HttpOnly so no script can read it; SameSite=Strict so another page
+        // cannot make the browser use it.
+        "Set-Cookie: $COOKIE=$value; Path=/; HttpOnly; SameSite=Strict"
 
     // ── plumbing ───────────────────────────────────────────────────────
 
@@ -223,6 +304,7 @@ class LoginHandoffServer {
         code: Int,
         reason: String,
         contentLength: Long,
+        extra: List<String> = emptyList(),
     ) {
         val head = buildString {
             append("HTTP/1.1 $code $reason\r\n")
@@ -235,15 +317,37 @@ class LoginHandoffServer {
             append("X-Frame-Options: DENY\r\n")
             append("Referrer-Policy: no-referrer\r\n")
             append("Cache-Control: no-store\r\n")
+            extra.forEach { append(it).append("\r\n") }
             append("\r\n")
         }
         out.write(head.toByteArray())
     }
 
-    private fun send(out: BufferedOutputStream, code: Int, reason: String, html: String) {
+    private fun send(
+        out: BufferedOutputStream,
+        code: Int,
+        reason: String,
+        html: String,
+        extra: List<String> = emptyList(),
+    ) {
         val body = html.toByteArray()
-        sendHead(out, code, reason, body.size.toLong())
+        sendHead(out, code, reason, body.size.toLong(), extra)
         out.write(body)
+        out.flush()
+    }
+
+    /**
+     * Send the browser back to `/` holding the pairing cookie.
+     *
+     * A redirect rather than the form in the PIN response, so that a reload
+     * of the page does not re-post the PIN — and so the address bar stops
+     * showing a URL that was only ever good once.
+     */
+    private fun sendRedirect(out: BufferedOutputStream, location: String, value: String) {
+        sendHead(
+            out, 303, "See Other", 0,
+            listOf("Location: $location", sessionCookie(value)),
+        )
         out.flush()
     }
 
@@ -280,7 +384,7 @@ class LoginHandoffServer {
     """.trimIndent()
 
     private fun formPage(
-        pathToken: String,
+        action: String,
         prior: LoginHandoff.Submission?,
         error: String?,
     ): String {
@@ -291,7 +395,7 @@ class LoginHandoffServer {
             <h1>Sign in to ${escape(deviceName)}</h1>
             <p class="sub">Type it here and it goes straight to your television.</p>
             $problem
-            <form method="post" action="/p/${escape(pathToken)}" autocomplete="off">
+            <form method="post" action="${escape(action)}" autocomplete="off">
               <label for="pasted">Server address, or playlist URL</label>
               <input id="pasted" name="pasted" type="url" inputmode="url"
                      spellcheck="false" autocapitalize="off"
@@ -318,6 +422,36 @@ class LoginHandoffServer {
         )
     }
 
+    /**
+     * What a typed address lands on: a box for the six digits on the screen.
+     *
+     * The address alone proves only that the browser is on the same network,
+     * which is exactly what the token exists to be stronger than. The PIN is
+     * on the television, so typing it proves the same thing the camera would
+     * have: that whoever is asking can see the screen.
+     */
+    private fun pinPage(error: String?): String {
+        val problem = error?.let { "<p class=\"err\">${escape(it)}</p>" }.orEmpty()
+        return page(
+            "Sign in",
+            """
+            <h1>Sign in to ${escape(deviceName)}</h1>
+            <p class="sub">Enter the six digits shown on your television.</p>
+            $problem
+            <form method="post" action="$PIN_PATH" autocomplete="off">
+              <label for="pin">Code</label>
+              <input id="pin" name="pin" type="text" inputmode="numeric"
+                     pattern="[0-9]*" autocomplete="one-time-code"
+                     maxlength="6" placeholder="000000">
+              <button type="submit">Continue</button>
+            </form>
+            <p class="hint">Scanning the code with your camera skips this
+            step. This page closes by itself after
+            ${LoginHandoff.SESSION_MINUTES} minutes.</p>
+            """.trimIndent(),
+        )
+    }
+
     private fun donePage(profileName: String) = page(
         "Done",
         """
@@ -330,6 +464,27 @@ class LoginHandoffServer {
 
     companion object {
         private const val TAG = "LoginHandoff"
+
+        /** Where the PIN is posted. Never carries a token, so never confused for one. */
+        private const val PIN_PATH = "/pin"
+
+        private const val COOKIE = "enktel_pair"
+
+        private const val CLOSED_BODY =
+            "<p>This sign-in is closed. Start it again on the television.</p>"
+        private const val EXPIRED_BODY = "<p>This sign-in has expired.</p>"
+        private const val STOPPED_BODY =
+            "<p>The television stopped listening. Start the sign-in again there.</p>"
+
+        /**
+         * Wrong PINs, counted.
+         *
+         * Six digits is a million guesses, which a script on the same network
+         * could work through. Ten wrong answers and the server stops
+         * answering at all; the viewer starts the sign-in again on the
+         * television and gets a new one.
+         */
+        const val MAX_WRONG_PINS = 10
 
         /**
          * Wrong tokens, counted.

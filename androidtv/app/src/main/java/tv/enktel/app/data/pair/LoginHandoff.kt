@@ -84,6 +84,23 @@ object LoginHandoff {
     }
 
     /**
+     * A six-digit PIN, for the viewer who types the address instead of
+     * scanning it.
+     *
+     * The address bar can hold a token, but no one is going to type 32 hex
+     * characters off a television with a remote in their hand. Six digits
+     * they will, and the server only answers ten wrong ones before it gives
+     * up, so the short code is not the weak link the arithmetic suggests.
+     */
+    fun newPin(): String = LanShare.newPin()
+
+    /** Constant-time PIN comparison; false when no sign-in is open. */
+    fun pinMatches(expected: String, supplied: String): Boolean {
+        if (expected.isEmpty()) return false
+        return LanShare.pinMatches(supplied, expected)
+    }
+
+    /**
      * What the QR code says: the address of the form, token included.
      *
      * A plain `http://` URL and nothing else, because the thing reading it is

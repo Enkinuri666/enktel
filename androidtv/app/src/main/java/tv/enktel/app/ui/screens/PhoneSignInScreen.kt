@@ -172,6 +172,16 @@ fun PhoneSignInScreen(
                         color = EnktelTextDim,
                         textAlign = TextAlign.Center,
                     )
+                    Spacer(Modifier.height(2.dp))
+                    // Only the typed route needs this, and the viewer who
+                    // scanned has already left the screen by the time they
+                    // could read it.
+                    Text(
+                        t.phoneSignInPin.format(run.pin),
+                        style = EnktelType.caption,
+                        color = EnktelText,
+                        textAlign = TextAlign.Center,
+                    )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         t.phoneSignInExpires.format(clock(remaining)),
