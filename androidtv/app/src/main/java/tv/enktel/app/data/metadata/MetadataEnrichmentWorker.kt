@@ -66,6 +66,8 @@ class MetadataEnrichmentWorker(
         val xtream = graph.xtream
         val staleBefore = System.currentTimeMillis() - MAX_AGE_MS
         var enriched = 0
+        var renamed = 0
+        var panelIds = 0
 
         val movies = dao.moviesNeedingEnrichment(profileId, staleBefore, MOVIES_PER_RUN)
         for (m in movies) {
@@ -82,14 +84,30 @@ class MetadataEnrichmentWorker(
             // Panel id first (authoritative when present), then title search.
             // Most panels never publish tmdb_id, so without the fallback this
             // loop resolved nothing at all for a typical catalogue.
-            val tmdbId = (if (profile.kind == "xtream") lookupTmdbId(xtream, profile, "vod", m.streamId) else null)
-                ?: client.search(m.name, m.year, isSeries = false)
-                ?: continue
+            val panelId = (if (profile.kind == "xtream") lookupTmdbId(xtream, profile, "vod", m.streamId) else null)
+                ?.also { panelIds++ }
+            // A ladder of queries, each answer scored, instead of one search
+            // whose first result was taken on trust. A provider's title is
+            // very often unsearchable as sent — `The300[FR]`,
+            // `the_threehundred(Eng)` — and TMDB answers every query with
+            // something, so the old shape resolved nothing for a line full
+            // of those and resolved the wrong film for some of the rest.
+            val match = if (panelId == null) {
+                client.resolve(m.name, m.year, isSeries = false)
+            } else {
+                null
+            }
+            val tmdbId = panelId ?: match?.takeIf { it.enriches }?.tmdbId ?: continue
             val e = client.movie(tmdbId) ?: continue
             enriched++
             val tags = computeTags(m.name, e.genres, e.keywords)
             val cleanName = TitleSanitizer.clean(m.name)
+            // The panel naming an id is an identity claim, so its canonical
+            // title can be adopted outright. A title search has to have
+            // earned it.
+            val canonical = canonicalTitle(m.name, e.title, panelId != null, match)
             dao.enrichMovie(
+                canonicalTitle = canonical,
                 key = m.key,
                 tmdbId = e.tmdbId,
                 studios = e.studios.joinToString(","),
@@ -111,7 +129,21 @@ class MetadataEnrichmentWorker(
             // Also normalise the title if the sanitizer produced a
             // materially cleaner form; skip if unchanged so we don't
             // churn the Movie row on every run.
-            if (cleanName != m.name) dao.renameMovie(m.key, cleanName)
+            // Only when nothing better was found. The canonical title was
+            // written by the enrichment above, and the sanitised provider
+            // title is a worse version of the same thing — applying it after
+            // would undo the correction, which is what it did until this
+            // guard existed.
+            if (canonical.isBlank() && cleanName != m.name) {
+                dao.renameMovie(m.key, cleanName)
+            }
+            if (canonical.isNotBlank()) {
+                renamed++
+                // The index is otherwise only rebuilt by a full sync, so
+                // without this a film renamed to `300` stayed unfindable
+                // under that name until the next refresh.
+                reindexMovie(graph, profileId, m.key)
+            }
             delay(RATE_LIMIT_DELAY_MS)
             // retry, not success. Being stopped mid-catalogue is routine on a
             // TV stick — the battery-not-low constraint drops, or the ten
@@ -126,14 +158,21 @@ class MetadataEnrichmentWorker(
         val series = dao.seriesNeedingEnrichment(profileId, staleBefore, SERIES_PER_RUN)
         for (s in series) {
             dao.markSeriesEnrichAttempt(s.key, System.currentTimeMillis())
-            val tmdbId = (if (profile.kind == "xtream") lookupTmdbId(xtream, profile, "series", s.seriesId) else null)
-                ?: client.search(s.name, s.year, isSeries = true)
-                ?: continue
+            val panelId = (if (profile.kind == "xtream") lookupTmdbId(xtream, profile, "series", s.seriesId) else null)
+                ?.also { panelIds++ }
+            val match = if (panelId == null) {
+                client.resolve(s.name, s.year, isSeries = true)
+            } else {
+                null
+            }
+            val tmdbId = panelId ?: match?.takeIf { it.enriches }?.tmdbId ?: continue
             val e = client.series(tmdbId) ?: continue
             enriched++
             val tags = computeTags(s.name, e.genres, e.keywords)
             val cleanName = TitleSanitizer.clean(s.name)
+            val canonical = canonicalTitle(s.name, e.title, panelId != null, match)
             dao.enrichSeries(
+                canonicalTitle = canonical,
                 key = s.key,
                 tmdbId = e.tmdbId,
                 studios = e.studios.joinToString(","),
@@ -153,7 +192,18 @@ class MetadataEnrichmentWorker(
             applyImdb(omdb, e.imdbId, s.imdbRating) { id, rating, votes ->
                 dao.setSeriesImdb(s.key, id, rating, votes)
             }
-            if (cleanName != s.name) dao.renameSeries(s.key, cleanName)
+            // Only when nothing better was found. The canonical title was
+            // written by the enrichment above, and the sanitised provider
+            // title is a worse version of the same thing — applying it after
+            // would undo the correction, which is what it did until this
+            // guard existed.
+            if (canonical.isBlank() && cleanName != s.name) {
+                dao.renameSeries(s.key, cleanName)
+            }
+            if (canonical.isNotBlank()) {
+                renamed++
+                reindexSeries(graph, profileId, s.key)
+            }
             delay(RATE_LIMIT_DELAY_MS)
             if (isStopped) return Result.retry()
         }
@@ -172,8 +222,90 @@ class MetadataEnrichmentWorker(
         if (remaining > 0 && (movies.isNotEmpty() || series.isNotEmpty())) {
             enqueueNext(applicationContext, profileId, graph.settings.enrichWifiOnlyNow())
         }
-        android.util.Log.i(TAG, "enrichment run: +$enriched enriched, $remaining still pending")
+        android.util.Log.i(
+            TAG,
+            "enrichment run: +$enriched enriched ($panelIds by panel id), " +
+                "$renamed retitled, $remaining still pending",
+        )
         return Result.success()
+    }
+
+    /**
+     * The title to store as the corrected one, or blank to leave it alone.
+     *
+     * Blank is the common and correct answer. A rename is only made when
+     * there is real confidence behind it, because its failure mode is the
+     * worst one in this file: a film relabelled as a different film carries
+     * that name into search, the rails and the details page, and the viewer
+     * has no way to tell it happened. Everything short of confident keeps
+     * the provider's name and will be tried again on a later pass, which
+     * costs one request and risks nothing.
+     *
+     * [byPanelId] is the one case that needs no score. The panel naming a
+     * `tmdb_id` for a stream is an identity claim about that stream, so the
+     * canonical title of that id is simply its title.
+     */
+    private fun canonicalTitle(
+        providerName: String,
+        tmdbTitle: String,
+        byPanelId: Boolean,
+        match: TmdbClient.Resolved?,
+    ): String {
+        val confident = byPanelId || match?.renames == true
+        if (!confident) return ""
+        if (!TitleMatch.worthRenaming(providerName, tmdbTitle)) return ""
+        return tmdbTitle
+    }
+
+    /**
+     * Put one film back into the search index under both its names.
+     *
+     * Read back rather than built from the row in hand: the row in hand is
+     * the one from before the enrichment write, so indexing it would file
+     * the title under the genre, cast and tags it had a moment ago.
+     */
+    private suspend fun reindexMovie(graph: tv.enktel.app.AppGraph, profileId: Long, key: String) {
+        runCatching {
+            val row = graph.db.contentDao().movie(key) ?: return
+            val search = graph.db.searchDao()
+            search.unindexMovie(key)
+            search.indexMovies(
+                listOf(
+                    tv.enktel.app.data.db.MovieFts(
+                        rowId = 0L,
+                        itemKey = row.key,
+                        profileId = profileId,
+                        body = listOf(
+                            row.name, row.providerName, row.genre, row.cast, row.director,
+                            row.studios, row.tags,
+                            if (row.year > 0) row.year.toString() else "",
+                        ).filter { it.isNotBlank() }.joinToString(" "),
+                    ),
+                ),
+            )
+        }
+    }
+
+    private suspend fun reindexSeries(graph: tv.enktel.app.AppGraph, profileId: Long, key: String) {
+        runCatching {
+            val row = graph.db.contentDao().oneSeries(key) ?: return
+            val search = graph.db.searchDao()
+            search.unindexSeries(key)
+            search.indexSeries(
+                listOf(
+                    tv.enktel.app.data.db.SeriesFts(
+                        rowId = 0L,
+                        itemKey = row.key,
+                        profileId = profileId,
+                        body = listOf(
+                            row.name, row.providerName, row.genre, row.cast, row.director,
+                            row.studios, row.tags, row.plot,
+                            if (row.year > 0) row.year.toString() else "",
+                        ).filter { it.isNotBlank() }.joinToString(" "),
+                    ),
+                ),
+            )
+        }
     }
 
     /**
