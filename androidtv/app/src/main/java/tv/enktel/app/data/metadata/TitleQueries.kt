@@ -78,6 +78,21 @@ object TitleQueries {
     private val bracketedAnything = Regex("""[\[({][^\])}]{0,24}[\])}]""")
 
     /**
+     * A short tag fenced off at the end by a pipe or a slash: `Arrival |EN`.
+     *
+     * Needed because [TitleSanitizer] strips a trailing `|` as stray
+     * punctuation, which leaves the tag unbalanced and invisible to
+     * [shortBracketTag] — `Arrival |EN|` became `Arrival |EN` and got no
+     * further.
+     *
+     * A pipe or a slash only, never a hyphen or a dash: those are title
+     * characters, and `Mad Max - Fury` would lose its last word. The
+     * preceding space is required too, so `Spider-Man` is not a candidate
+     * for it in the first place.
+     */
+    private val trailingFencedTag = Regex("""\s[|/]\s*[A-Za-z]{1,5}\s*$""")
+
+    /**
      * Digits glued to the end of a word: `The300`, `Rocky4`, `Apollo13`.
      *
      * Only when the digits run to the end of the token. That one condition is
@@ -118,7 +133,8 @@ object TitleQueries {
         val withoutTags = shortBracketTag.replace(despaced, " ")
         offer(withoutTags)
 
-        val withoutBrackets = bracketedAnything.replace(withoutTags, " ")
+        val withoutBrackets = trailingFencedTag
+            .replace(bracketedAnything.replace(withoutTags, " "), " ")
         offer(withoutBrackets)
 
         val withoutYear = if (year > 0) {

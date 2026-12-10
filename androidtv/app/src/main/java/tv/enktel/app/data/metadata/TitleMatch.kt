@@ -86,7 +86,14 @@ object TitleMatch {
         val folded = java.text.Normalizer.normalize(raw.lowercase(), java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")
         val plain = folded
-            .replace('&', ' ')
+            // An ampersand is a word, and the two sides spell it differently
+            // constantly: `Fast & Furious` against `Fast and Furious`. As a
+            // space it made them disagree, which is the opposite of the job.
+            .replace("&", " and ")
+            // Apostrophes are deleted rather than spaced. Spacing them split
+            // `Ocean's` into `ocean s`, which no longer matched `Oceans` —
+            // and the possessive is exactly where the two sides differ.
+            .replace(Regex("['\u2019\u02BC\u00B4]"), "")
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
         val digits = NumberWords.digitise(plain)
