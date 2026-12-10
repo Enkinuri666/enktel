@@ -46,6 +46,15 @@ Palettes with `solid = true` draw:
 - **Home category tiles:** neutral cards. The category hue stays on the icon and its disc. Focus is the accent ring.
 - **Logo and poster placeholders** (`Monogram`): a `surfaceHigh` plate with initials in the display face and a short bar in the name's hue.
 
+## Screens
+
+Under Broadcast only; every other palette keeps its old layout.
+
+- **More:** two groups under plain headings, "Find something to watch" and "Your library", instead of one grid.
+- **TV guide:** 50 dp rows instead of 56, a 184 dp channel column instead of 210, and unpicked category groups in `textDim`.
+- **Sign-in on a television:** opens on the phone code. Typing with the remote is a button underneath it. The form's logo is smaller. Phones still open on the form.
+- **Search:** the scopes are chips with their counts, and a scope with no results is left out.
+
 ## Focus
 
 3 dp accent ring, 16 dp glow at 45 %, scale 1.05. Same on every focusable.

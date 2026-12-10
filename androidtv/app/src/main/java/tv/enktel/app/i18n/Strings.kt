@@ -107,6 +107,10 @@ data class Strings(
 
     // ---- More ----------------------------------------------------------
     val moreSubtitle: String,
+    /** Heading over More's first group: places to find something to watch. */
+    val moreGroupBrowse: String,
+    /** Heading over More's second group: what the viewer saved or recorded. */
+    val moreGroupLibrary: String,
     val blurbGuide: String,
     val blurbComingSoon: String,
     val blurbWatchlist: String,
@@ -369,6 +373,8 @@ val EnglishStrings = Strings(
     navMore = "More",
 
     moreSubtitle = "Everything else the app can do.",
+    moreGroupBrowse = "Find something to watch",
+    moreGroupLibrary = "Your library",
     blurbGuide = "What's on now and next, channel by channel",
     blurbComingSoon = "Films and series arriving soon",
     blurbWatchlist = "Titles you saved to watch later",
@@ -521,6 +527,8 @@ val SerboCroatianStrings = Strings(
     navMore = "Još",
 
     moreSubtitle = "Sve ostalo što aplikacija može.",
+    moreGroupBrowse = "Pronađite nešto za gledanje",
+    moreGroupLibrary = "Vaša biblioteka",
     blurbGuide = "Šta je na programu sada i sledeće, kanal po kanal",
     blurbComingSoon = "Filmovi i serije koji uskoro stižu",
     blurbWatchlist = "Naslovi koje ste sačuvali za kasnije",

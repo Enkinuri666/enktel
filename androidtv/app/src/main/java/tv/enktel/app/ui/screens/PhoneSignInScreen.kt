@@ -214,7 +214,10 @@ fun PhoneSignInScreen(
                 Spacer(Modifier.height(24.dp))
                 FocusButton(
                     t.phoneSignInBack,
-                    kind = ButtonKind.Ghost,
+                    // Under Broadcast this screen comes first on a television,
+                    // so typing with the remote is the second way in rather
+                    // than a way back, and it gets a button that reads as one.
+                    kind = if (tv.enktel.app.ui.theme.EnktelSolid) ButtonKind.Tonal else ButtonKind.Ghost,
                     onClick = { server.stop(); onUseRemote() },
                 )
             }
