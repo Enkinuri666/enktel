@@ -45,6 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import tv.enktel.app.ui.theme.EnktelBorder
+import tv.enktel.app.ui.theme.EnktelSolid
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -333,11 +336,32 @@ private fun BottomTabBar(current: String, onTab: (MobileTab) -> Unit, modifier: 
     val active = activeTabRoute(current)
     // v1.89 mobile: a floating frosted-glass pill over the content, the
     // phone-sized version of the TV rail's glass panel.
+    // Broadcast: a flush, opaque bar along the bottom edge with a
+    // hairline above it, which is where every phone puts its tabs and what the
+    // solid TV rail is the counterpart of.
+    val solid = EnktelSolid
+    val topHairline = EnktelBorder
     Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .frostedGlass(corner = 24.dp, alpha = 0.86f),
+            .then(
+                if (solid) {
+                    Modifier
+                        .background(EnktelSurface)
+                        .drawBehind {
+                            drawLine(
+                                color = topHairline,
+                                start = androidx.compose.ui.geometry.Offset(0f, 0.5f),
+                                end = androidx.compose.ui.geometry.Offset(size.width, 0.5f),
+                                strokeWidth = 1f,
+                            )
+                        }
+                } else {
+                    Modifier
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .frostedGlass(corner = 24.dp, alpha = 0.86f)
+                },
+            ),
     ) {
         Row(
             Modifier.fillMaxWidth().height(71.dp),

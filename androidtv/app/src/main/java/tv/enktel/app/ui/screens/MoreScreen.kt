@@ -77,7 +77,7 @@ fun MoreScreen(onSelect: (String) -> Unit) {
     // grey tiles on whatever happens to be behind is not a design.
     Column(Modifier.fillMaxSize().background(EnktelBg)) {
         Column(Modifier.padding(start = gutter, top = 28.dp, end = gutter, bottom = 4.dp)) {
-            Text(t.navMore, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(t.navMore, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White, fontFamily = tv.enktel.app.ui.theme.EnktelDisplayFamily)
             Spacer(Modifier.height(4.dp))
             Text(
                 t.moreSubtitle,

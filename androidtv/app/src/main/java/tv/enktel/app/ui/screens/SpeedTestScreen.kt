@@ -911,6 +911,7 @@ private fun SpeedMeter(sample: SpeedTestEngine.SpeedSample?, history: List<Float
             Text(
                 "%.1f".format(shown),
                 color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold,
+                fontFamily = tv.enktel.app.ui.theme.EnktelDisplayFamily,
             )
             Spacer(Modifier.width(6.dp))
             Text(

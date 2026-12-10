@@ -448,7 +448,10 @@ class SettingsStore(private val context: Context) {
     // v1.84.0 moves the fresh-install default to "aurora", the new flagship
     // spectrum identity; existing users who never touched the setting move with
     // it, anyone who chose a theme stays where they are.
-    val theme: Flow<String> = context.dataStore.data.map { it[THEME] ?: "frost" }
+    // The Broadcast redesign moves it to "broadcast", the calm solid-surface redesign. Same
+    // rule as every change before it: only a viewer who never picked a theme
+    // moves; anyone who chose one, Frost included, keeps it.
+    val theme: Flow<String> = context.dataStore.data.map { it[THEME] ?: "broadcast" }
     val uiOpacityPct: Flow<Int> = context.dataStore.data.map { it[UI_OPACITY_PCT] ?: 92 }
     val textScalePct: Flow<Int> = context.dataStore.data.map { it[TEXT_SCALE_PCT] ?: 100 }
     val startOnBoot: Flow<Boolean> = context.dataStore.data.map { it[START_ON_BOOT] ?: false }

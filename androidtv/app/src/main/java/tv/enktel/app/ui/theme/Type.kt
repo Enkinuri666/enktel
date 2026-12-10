@@ -3,10 +3,56 @@ package tv.enktel.app.ui.theme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Typography
+import tv.enktel.app.R
+
+/**
+ * The bundled brand typefaces, used when the active palette sets
+ * [EnktelPalette.brandType] (Broadcast does; the older palettes keep the
+ * system font).
+ *
+ * - **Display** — Barlow Condensed. Hero titles, screen titles, scores and
+ *   channel numbers: condensed so a long programme name fits on one line at
+ *   ten feet, and the same face as the EnkTel business cards.
+ * - **Body** — Inter. Everything else. Built for screens, with open shapes
+ *   that stay legible small and a full Latin Extended set, so Serbo-Croatian
+ *   diacritics (č ć š ž đ) are drawn in the same face as the rest of a line.
+ *
+ * Both are SIL Open Font License; the licence texts are in `androidtv/licenses`.
+ * Only the weights the app actually uses are bundled. A request for a weight
+ * that is not here (Black, Light) resolves to the nearest one that is.
+ */
+object EnktelFonts {
+    val display: FontFamily = FontFamily(
+        Font(R.font.barlow_condensed_semibold, FontWeight.Medium),
+        Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold),
+        Font(R.font.barlow_condensed_bold, FontWeight.Bold),
+    )
+
+    val body: FontFamily = FontFamily(
+        Font(R.font.inter_regular, FontWeight.Normal),
+        Font(R.font.inter_medium, FontWeight.Medium),
+        Font(R.font.inter_semibold, FontWeight.SemiBold),
+        Font(R.font.inter_bold, FontWeight.Bold),
+    )
+}
+
+/**
+ * The display face when the theme asks for brand type, else the system font.
+ * Public for the few numbers that want it outside [EnktelType]: scorelines and
+ * channel numbers.
+ */
+val EnktelDisplayFamily: FontFamily?
+    @Composable get() = if (EnktelBrandType) EnktelFonts.display else null
+
+/** The body face when the theme asks for brand type, else the system font. */
+private val bodyFamily: FontFamily?
+    @Composable get() = if (EnktelBrandType) EnktelFonts.body else null
 
 /**
  * The app's type scale.
@@ -52,7 +98,10 @@ object EnktelType {
             fontSize = 34.sp,
             fontWeight = FontWeight.Bold,
             lineHeight = 40.sp,
-            letterSpacing = (-0.6).sp,
+            // Condensed letters are already tight; pulling them closer still
+            // starts to merge them on a television.
+            letterSpacing = if (EnktelBrandType) 0.sp else (-0.6).sp,
+            fontFamily = EnktelDisplayFamily,
         )
 
     /** Screen title, and the programme headline in the player overlay. */
@@ -61,7 +110,8 @@ object EnktelType {
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
             lineHeight = 32.sp,
-            letterSpacing = (-0.4).sp,
+            letterSpacing = if (EnktelBrandType) 0.sp else (-0.4).sp,
+            fontFamily = EnktelDisplayFamily,
         )
 
     /** Rail heading, card group heading, dialog title. */
@@ -71,6 +121,7 @@ object EnktelType {
             fontWeight = FontWeight.Bold,
             lineHeight = 24.sp,
             letterSpacing = (-0.1).sp,
+            fontFamily = bodyFamily,
         )
 
     /** The supporting line under a title. */
@@ -79,6 +130,7 @@ object EnktelType {
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 20.sp,
+            fontFamily = bodyFamily,
         )
 
     /** Running text: descriptions, synopses, explanatory copy in Settings. */
@@ -87,6 +139,7 @@ object EnktelType {
             fontSize = 14.sp,
             fontWeight = FontWeight.Normal,
             lineHeight = 20.sp,
+            fontFamily = bodyFamily,
         )
 
     /** Buttons, chips, and anything the user is meant to act on. */
@@ -95,6 +148,7 @@ object EnktelType {
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 17.sp,
+            fontFamily = bodyFamily,
         )
 
     /** Metadata beside a title: year, rating, channel number, duration. */
@@ -103,6 +157,7 @@ object EnktelType {
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             lineHeight = 16.sp,
+            fontFamily = bodyFamily,
         )
 
     /**
@@ -118,6 +173,7 @@ object EnktelType {
             fontWeight = FontWeight.Bold,
             lineHeight = 14.sp,
             letterSpacing = 1.1.sp,
+            fontFamily = bodyFamily,
         )
 }
 
@@ -176,6 +232,33 @@ val EnktelMaterialTypography: Typography = Typography().let { base ->
         labelLarge = base.labelLarge.led(1.3f),
         labelMedium = base.labelMedium.led(1.3f),
         labelSmall = base.labelSmall.led(1.3f),
+    )
+}
+
+/**
+ * [EnktelMaterialTypography] set in the brand faces: display and headline
+ * roles in [EnktelFonts.display], the rest in [EnktelFonts.body]. This is what
+ * every bare `Text` falls back to under a brand-type palette.
+ */
+val EnktelBrandTypography: Typography = EnktelMaterialTypography.let { base ->
+    fun TextStyle.display() = copy(fontFamily = EnktelFonts.display)
+    fun TextStyle.body() = copy(fontFamily = EnktelFonts.body)
+    base.copy(
+        displayLarge = base.displayLarge.display(),
+        displayMedium = base.displayMedium.display(),
+        displaySmall = base.displaySmall.display(),
+        headlineLarge = base.headlineLarge.display(),
+        headlineMedium = base.headlineMedium.display(),
+        headlineSmall = base.headlineSmall.display(),
+        titleLarge = base.titleLarge.body(),
+        titleMedium = base.titleMedium.body(),
+        titleSmall = base.titleSmall.body(),
+        bodyLarge = base.bodyLarge.body(),
+        bodyMedium = base.bodyMedium.body(),
+        bodySmall = base.bodySmall.body(),
+        labelLarge = base.labelLarge.body(),
+        labelMedium = base.labelMedium.body(),
+        labelSmall = base.labelSmall.body(),
     )
 }
 

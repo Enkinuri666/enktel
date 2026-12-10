@@ -4,19 +4,31 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import tv.enktel.app.data.repo.ChannelFilters
+import tv.enktel.app.ui.theme.EnktelBrandType
+import tv.enktel.app.ui.theme.EnktelFonts
+import tv.enktel.app.ui.theme.EnktelSolid
+import tv.enktel.app.ui.theme.EnktelSurfaceHigh
+import tv.enktel.app.ui.theme.EnktelText
 
 /**
  * The colours a name is drawn in when it has no artwork.
@@ -94,6 +106,53 @@ object MonogramArt {
  */
 @Composable
 fun Monogram(name: String, modifier: Modifier = Modifier) {
+    if (EnktelSolid) SolidMonogram(name, modifier) else GradientMonogram(name, modifier)
+}
+
+/**
+ * Broadcast: the plate as a neutral card.
+ *
+ * The name still picks a hue, so a row of logo-less channels can still be told
+ * apart and a channel is the same colour wherever it appears — but the hue is
+ * a short bar under the letters rather than the whole plate, so a screen full
+ * of missing logos reads as quiet cards instead of a patchwork of colour. The
+ * letters are set in the display face, the same one used for channel numbers.
+ */
+@Composable
+private fun SolidMonogram(name: String, modifier: Modifier) {
+    val hue = remember(name) { MonogramArt.hueOf(name) }
+    val letters = remember(name) { ChannelFilters.initials(name) }
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .background(EnktelSurfaceHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        val side = minOf(maxWidth, maxHeight).value
+        val size = (side * (if (letters.length > 2) 0.30f else 0.36f)).coerceIn(10f, 48f)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                letters,
+                color = EnktelText.copy(alpha = 0.88f),
+                fontSize = size.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = if (EnktelBrandType) EnktelFonts.display else null,
+                maxLines = 1,
+            )
+            Box(
+                Modifier
+                    .padding(top = (size * 0.18f).coerceAtLeast(2f).dp)
+                    .width((size * 0.9f).dp)
+                    .height((size * 0.09f).coerceAtLeast(2f).dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(Color.hsl(hue, 0.65f, 0.58f)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GradientMonogram(name: String, modifier: Modifier) {
     val (top, bottom) = remember(name) { MonogramArt.colors(name) }
     val letters = remember(name) { ChannelFilters.initials(name) }
     BoxWithConstraints(

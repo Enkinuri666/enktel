@@ -148,7 +148,7 @@ fun LiveInfoOverlay(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(horizontal = 40.dp, vertical = 24.dp)
-                .frostedGlass(corner = 24.dp, alpha = 0.78f)
+                .frostedGlass(corner = 24.dp, alpha = 0.78f, overVideo = true)
                 .padding(horizontal = 22.dp, vertical = 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -179,6 +179,7 @@ fun LiveInfoOverlay(
                         Text(
                             (if (shiftedFrom > 0) "" else "LIVE: ") + (now?.title ?: channel.name),
                             color = EnktelTextOnArt, fontSize = 30.sp, fontWeight = FontWeight.Medium,
+                            fontFamily = tv.enktel.app.ui.theme.EnktelDisplayFamily,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )

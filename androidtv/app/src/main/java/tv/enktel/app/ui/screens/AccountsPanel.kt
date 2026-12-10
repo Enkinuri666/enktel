@@ -127,7 +127,7 @@ fun AccountsPanel(graph: AppGraph, profile: Profile?, nav: NavHostController) {
     }
 
     Column(Modifier.fillMaxWidth()) {
-        Text("Accounts", color = Color.White.copy(alpha = 0.85f), fontSize = 26.sp)
+        Text("Accounts", color = Color.White.copy(alpha = 0.85f), fontSize = 26.sp, fontFamily = tv.enktel.app.ui.theme.EnktelDisplayFamily)
         Spacer(Modifier.height(14.dp))
         AccountRow("Active Portal", "${p.name} (${if (p.kind == "xtream") "Xtream Codes API" else "M3U"})")
         AccountRow("Username", p.username.ifBlank { "—" })

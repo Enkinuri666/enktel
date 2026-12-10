@@ -789,6 +789,7 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
             Text(
                 numberBuffer,
                 fontSize = 46.sp,
+                fontFamily = tv.enktel.app.ui.theme.EnktelDisplayFamily,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 modifier = Modifier
@@ -1464,7 +1465,7 @@ private fun ChannelPanel(
                 .width(380.dp)
                 .fillMaxHeight()
                 .padding(vertical = 20.dp, horizontal = 12.dp)
-                .frostedGlass(corner = 24.dp, alpha = 0.80f)
+                .frostedGlass(corner = 24.dp, alpha = 0.80f, overVideo = true)
                 .padding(vertical = 14.dp),
         ) {
             Text("QUICK CHANNEL SURF", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, modifier = Modifier.padding(horizontal = 16.dp))

@@ -168,12 +168,10 @@ fun DownloadsScreen(graph: AppGraph, nav: NavHostController) {
         val dlFolder by graph.settings.downloadFolderUri.collectAsStateWithLifecycle(initialValue = "")
         Text(
             if (dlFolder.isBlank()) {
-                "Saved movies and episodes play offline. Files live in the app's private storage — " +
-                    "uninstalling clears them, and Android does not let file managers open that folder. " +
-                    "Pick a download folder to keep them somewhere you can reach."
+                "Saved titles play offline. Pick a download folder to keep them where a file " +
+                    "manager can open them and safe if you uninstall."
             } else {
-                "Saved movies and episodes play offline. Files go to the folder you picked, so they " +
-                    "survive uninstalling and can be opened here or copied from a PC."
+                "Saved titles play offline from the folder you picked, so they stay if you uninstall."
             },
             color = tv.enktel.app.ui.theme.EnktelTextFaint,
             style = tv.enktel.app.ui.theme.EnktelType.caption,

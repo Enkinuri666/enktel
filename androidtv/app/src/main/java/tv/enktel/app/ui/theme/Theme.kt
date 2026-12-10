@@ -79,6 +79,22 @@ data class EnktelPalette(
      * hand-tune three stops each.
      */
     val brandGradient: List<Color>? = null,
+    /**
+     * "Broadcast": draw panels, the nav rail, the tab bar and the home
+     * tiles as solid surfaces instead of glass and gradient washes.
+     *
+     * Off for every palette that existed before Broadcast, so a viewer who
+     * picked one of them sees exactly what they saw before. The player chrome
+     * over video keeps its glass either way; see `frostedGlass(overVideo)`.
+     */
+    val solid: Boolean = false,
+    /**
+     * Use the bundled brand typefaces — Barlow Condensed for display and
+     * headline text, Inter for everything else — instead of the system font.
+     * See [EnktelFonts]. Off for the older palettes, for the same reason as
+     * [solid].
+     */
+    val brandType: Boolean = false,
 ) {
     /** The brand gradient to actually draw: the bespoke sweep, or a primary→secondary fallback. */
     val brandGradientOrDefault: List<Color>
@@ -483,14 +499,49 @@ private val PaletteFrost = EnktelPalette(
     brandGradient = listOf(Color(0xFF19E3F2), Color(0xFF22D3EE), Color(0xFF5EEAD4)),
 )
 
+/**
+ * **"Broadcast"**, the redesign default after Frost.
+ *
+ * Calm and content-first: a near-black neutral page, solid panels instead of
+ * glass, and one cyan-blue accent taken from the wolf logo's ring. Colour on
+ * screen is meant to come from posters, channel logos and live scores rather
+ * than from the frame around them, so the surfaces carry no tint of their own
+ * and the brand gradient is the accent alone, used only where a sweep is
+ * still drawn (splash, hero scrim, the rail's selection stripe).
+ *
+ * The violet secondary is the logo's "IPTV" badge, kept for the few places
+ * that need a second accent. Red is reserved for LIVE, recording and errors,
+ * 157° from the accent, so focus and a dead stream can never be confused.
+ *
+ * Against PaletteContrastTest's floors: text on page 18.3:1, dim text on a
+ * card 8.0:1, accent on page 9.9:1, ink on the accent 10.0:1, ink on the
+ * alert colour 5.7:1, border on card 1.42:1, card on page 1.09:1.
+ */
+private val PaletteBroadcast = EnktelPalette(
+    id = "broadcast", label = "Broadcast",
+    bg = Color(0xFF07090C), surface = Color(0xFF11151B), surfaceHigh = Color(0xFF1A2029),
+    text = Color(0xFFF3F5F8), textDim = Color(0xFFA3ACB9),
+    primary = Color(0xFF2EC4FF), primaryDeep = Color(0xFF1593CC), secondary = Color(0xFF8B7BFF),
+    live = Color(0xFFFF3B4E), ok = Color(0xFF2DD4A3), border = Color(0xFF2A323E),
+    // A clean 3 dp ring with a modest glow and a small lift. With no glass and
+    // no gradients around it, the ring is the brightest edge on the screen, so
+    // it does not need Frost's wide halo to be found from the sofa.
+    focusRingWidth = 3.dp, focusGlowRadius = 16.dp, focusGlowAlpha = 0.45f, focusScale = 1.05f,
+    textFaint = Color(0xFF6B7480),
+    warn = Color(0xFFFBBF24),
+    brandGradient = listOf(Color(0xFF2EC4FF), Color(0xFF1593CC)),
+    solid = true,
+    brandType = true,
+)
+
 val ALL_PALETTES = listOf(
-    PaletteFrost, PaletteAurora, PaletteSunset,
+    PaletteBroadcast, PaletteFrost, PaletteAurora, PaletteSunset,
     PaletteEnktelNeon, PaletteDeepSpace, PaletteCinematic, PaletteObsidian, PaletteEnktelBlue, PaletteCrimson, PaletteEmerald,
     PaletteAmber, PaletteMidnight, PaletteMonochrome, PaletteHighContrast,
 )
-fun paletteFor(id: String): EnktelPalette = ALL_PALETTES.firstOrNull { it.id == id } ?: PaletteFrost
+fun paletteFor(id: String): EnktelPalette = ALL_PALETTES.firstOrNull { it.id == id } ?: PaletteBroadcast
 
-private val LocalPalette = compositionLocalOf { PaletteFrost }
+private val LocalPalette = compositionLocalOf { PaletteBroadcast }
 /** Alpha multiplier (0-1) for overlay surfaces — dialogs, info bars, panels. */
 val LocalOverlayOpacity = compositionLocalOf { 0.92f }
 
@@ -534,6 +585,12 @@ val EnktelOnPrimary: Color @Composable get() = LocalPalette.current.onPrimary
  * declare a bespoke sweep. See [EnktelPalette.brandGradient].
  */
 val EnktelBrandGradient: List<Color> @Composable get() = LocalPalette.current.brandGradientOrDefault
+
+/** True when the active theme draws solid surfaces. See [EnktelPalette.solid]. */
+val EnktelSolid: Boolean @Composable get() = LocalPalette.current.solid
+
+/** True when the active theme uses the bundled typefaces. See [EnktelPalette.brandType]. */
+val EnktelBrandType: Boolean @Composable get() = LocalPalette.current.brandType
 
 /** Ink for anything drawn on a fill of the alert colour. */
 val EnktelOnLive: Color @Composable get() = LocalPalette.current.onLive
@@ -607,7 +664,7 @@ fun EnktelTheme(
             // Without this every bare Text ran on tv-material's 24 sp line and
             // 0.5 sp tracking, whatever size it was drawn at. See
             // EnktelMaterialTypography.
-            typography = EnktelMaterialTypography,
+            typography = if (palette.brandType) EnktelBrandTypography else EnktelMaterialTypography,
             content = content,
         )
     }

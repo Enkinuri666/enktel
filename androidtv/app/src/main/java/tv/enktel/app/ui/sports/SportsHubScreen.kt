@@ -2319,6 +2319,7 @@ private fun ScoreboardCard(
                 Text(
                     if (score.notStarted) score.minute else "${score.homeScore} - ${score.awayScore}",
                     color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    fontFamily = tv.enktel.app.ui.theme.EnktelDisplayFamily,
                 )
                 Text(
                     when {

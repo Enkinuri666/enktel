@@ -429,6 +429,7 @@ private fun Scoreboard(d: MatchDetail, pad: androidx.compose.ui.unit.Dp) {
                     Text(
                         "${d.homeScore}  –  ${d.awayScore}",
                         color = EnktelOk, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+                        fontFamily = tv.enktel.app.ui.theme.EnktelDisplayFamily,
                     )
                     if (d.progress.isNotBlank()) {
                         Text(d.progress, color = EnktelTextDim, fontSize = 12.sp)
