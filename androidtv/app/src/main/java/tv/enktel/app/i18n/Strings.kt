@@ -137,6 +137,7 @@ data class Strings(
     val phoneSignInLede: String,
     /** `%s` is an address like 192.168.1.40:8788. */
     val phoneSignInTypeUrl: String,
+    val phoneSignInPin: String,
     /** `%s` is a duration like "9:12". */
     val phoneSignInExpires: String,
     val phoneSignInNoNetwork: String,
@@ -396,6 +397,7 @@ val EnglishStrings = Strings(
     phoneSignInLede = "Point your phone's camera at this code. Your phone opens a " +
         "page with a proper keyboard, and what you type arrives here.",
     phoneSignInTypeUrl = "Or open %s in your phone's browser",
+    phoneSignInPin = "and enter %s",
     phoneSignInExpires = "This code works for another %s",
     phoneSignInNoNetwork = "This television is not on a network EnkTel can see. Put it " +
         "on the same Wi-Fi as your phone and try again.",
@@ -547,6 +549,7 @@ val SerboCroatianStrings = Strings(
     phoneSignInLede = "Usmerite kameru telefona na ovaj kod. Telefon otvara stranicu " +
         "sa pravom tastaturom, a ono što upišete stiže ovde.",
     phoneSignInTypeUrl = "Ili otvorite %s u pregledaču na telefonu",
+    phoneSignInPin = "i unesite %s",
     phoneSignInExpires = "Ovaj kod važi još %s",
     phoneSignInNoNetwork = "Ovaj televizor nije na mreži koju EnkTel vidi. Povežite ga " +
         "na isti Wi-Fi kao telefon i pokušajte ponovo.",
