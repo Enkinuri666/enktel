@@ -73,6 +73,13 @@ fun AccountsPanel(graph: AppGraph, profile: Profile?, nav: NavHostController) {
     var statusLabel by remember(p.id) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
+    /** The camera is up, pointed at a television's sign-in code. */
+    var pushingToTv by remember { mutableStateOf(false) }
+
+    if (pushingToTv) {
+        tv.enktel.app.ui.pair.PushToTvScreen(graph) { pushingToTv = false }
+        return
+    }
 
     LaunchedEffect(p.id, checkTick) {
         if (p.kind != "xtream") return@LaunchedEffect
@@ -155,6 +162,16 @@ fun AccountsPanel(graph: AppGraph, profile: Profile?, nav: NavHostController) {
                     }
                 },
             )
+            // Mobile only, and only when there is something to send: a
+            // television has no camera, and a phone that is not signed in has
+            // nothing to hand over.
+            if (tv.enktel.app.BuildConfig.FLAVOR == "mobile") {
+                FocusButton(
+                    "Sign In a Television",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { pushingToTv = true },
+                )
+            }
             FocusButton(
                 "Check Connection",
                 modifier = Modifier.fillMaxWidth(),

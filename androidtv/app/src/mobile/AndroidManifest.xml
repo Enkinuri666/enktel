@@ -2,6 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+        Scanning the TV's sign-in QR code. Mobile only, so the TV build never
+        declares a camera it does not have. Both features are optional: the
+        app is fully usable without ever granting this, and the permission is
+        asked for at the moment the scanner opens rather than at install.
+    -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
     <!-- Mobile build: touch-first, portrait+landscape, standard phone/tablet launcher. -->
     <application
         android:roundIcon="@mipmap/ic_launcher_round">

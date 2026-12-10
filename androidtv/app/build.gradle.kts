@@ -319,6 +319,17 @@ dependencies {
     // DocumentsUI) and have it treated as a plain folder for writes.
     implementation(libs.documentfile)
 
+    // Sign-in by phone. The TV draws a QR code; the phone flavour reads one
+    // with its camera. zxing does both and needs no Play Services, which Fire
+    // TV does not have.
+    implementation(libs.zxing.core)
+    // Camera frames for the scanner. Mobile only — the TV flavour has no
+    // camera and never asks for one.
+    "mobileImplementation"(libs.camera.core)
+    "mobileImplementation"(libs.camera.camera2)
+    "mobileImplementation"(libs.camera.lifecycle)
+    "mobileImplementation"(libs.camera.view)
+
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     // Renders real Compose screens to a bitmap under Robolectric's native
