@@ -23,6 +23,8 @@ import tv.enktel.app.data.get
 import tv.enktel.app.data.int
 import tv.enktel.app.data.long
 import tv.enktel.app.data.m3u.ImportedPlaylist
+import tv.enktel.app.data.metadata.EpisodeTitles
+import tv.enktel.app.data.metadata.TmdbClient
 import tv.enktel.app.data.vod.FreeVodCatalog
 import tv.enktel.app.data.m3u.LocalFirst
 import tv.enktel.app.data.m3u.M3uParser
@@ -131,6 +133,27 @@ class ContentRepository(
     private val searchIndex get() = db.searchDao()
 
     /**
+     * Season data from TMDB, kept for the life of the process.
+     *
+     * A details page is opened, left and reopened constantly, and each visit
+     * calls [seriesDetails]. Without this, every visit refetched the same
+     * season from TMDB, which is both a wasted request against a shared
+     * budget and a visible wait before the episode list settles.
+     *
+     * Bounded, because a viewer browsing a long-running show can walk
+     * through twenty seasons in a minute and nothing here is worth holding
+     * against that. Keyed on the TMDB id and season, so two profiles on the
+     * same line share an entry.
+     */
+    private val seasonCache = object : LinkedHashMap<String, Map<Int, TmdbClient.EpisodeFacts>>(
+        16, 0.75f, true,
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, Map<Int, TmdbClient.EpisodeFacts>>?,
+        ): Boolean = size > 48
+    }
+
+    /**
      * Rebuilds the full-text index for [profileId] from what is now in the
      * catalogue tables.
      *
@@ -153,8 +176,13 @@ class ContentRepository(
                         rowId = 0L,
                         itemKey = m.key,
                         profileId = profileId,
+                        // Both titles, deliberately. The corrected one is
+                        // what the viewer sees and will type; the
+                        // provider's is what they may have learnt to look
+                        // for, and dropping it would make a title that used
+                        // to be findable stop being findable.
                         body = listOf(
-                            m.name, m.genre, m.cast, m.director, m.studios, m.tags,
+                            m.name, m.providerName, m.genre, m.cast, m.director, m.studios, m.tags,
                             if (m.year > 0) m.year.toString() else "",
                         ).filter { it.isNotBlank() }.joinToString(" "),
                     )
@@ -169,8 +197,8 @@ class ContentRepository(
                         itemKey = sRow.key,
                         profileId = profileId,
                         body = listOf(
-                            sRow.name, sRow.genre, sRow.cast, sRow.director, sRow.studios,
-                            sRow.tags, sRow.plot,
+                            sRow.name, sRow.providerName, sRow.genre, sRow.cast, sRow.director,
+                            sRow.studios, sRow.tags, sRow.plot,
                             if (sRow.year > 0) sRow.year.toString() else "",
                         ).filter { it.isNotBlank() }.joinToString(" "),
                     )
@@ -630,6 +658,28 @@ class ContentRepository(
         // the row key, same as the stamps above.
         val prevImdbMovies = prevMovieRows.filter { it.imdbId.isNotBlank() }.associateBy { it.key }
         val prevImdbSeries = prevSeriesRows.filter { it.imdbId.isNotBlank() }.associateBy { it.key }
+        // The corrected titles, kept across the wipe for the same reason.
+        //
+        // Their own maps rather than a field read off the IMDb ones: those
+        // are filtered to rows that have an IMDb id, and a title resolved
+        // from TMDB very often has no IMDb mapping at all. Folding the two
+        // together silently dropped the correction for exactly those rows.
+        // A correction is a row whose name has diverged from the title the
+        // line sent. Carried across the wipe for the same reason the IMDb
+        // columns are: rediscovering it costs a TMDB search per row, and a
+        // catalogue that re-syncs nightly would spend its whole budget doing
+        // that instead of enriching anything new.
+        //
+        // Their own maps rather than a field read off the IMDb ones, which
+        // are filtered to rows that have an IMDb id — a title resolved from
+        // TMDB very often has no IMDb mapping at all, and folding the two
+        // together silently dropped the correction for exactly those rows.
+        val prevTitleMovies = prevMovieRows
+            .filter { it.providerName.isNotBlank() && it.name != it.providerName }
+            .associate { it.providerName to it.name }
+        val prevTitleSeries = prevSeriesRows
+            .filter { it.providerName.isNotBlank() && it.name != it.providerName }
+            .associate { it.providerName to it.name }
         val movieStamps = FreshCatalogue.stamp(movies.map { it.key }, prevMovies)
         val seriesStamps = FreshCatalogue.stamp(seriesList.map { it.key }, prevSeries)
 
@@ -652,6 +702,12 @@ class ContentRepository(
                     imdbId = kept?.imdbId ?: m.imdbId,
                     imdbRating = kept?.imdbRating ?: m.imdbRating,
                     imdbVotes = kept?.imdbVotes ?: m.imdbVotes,
+                    // Keyed on the title the line sent, not on the row key:
+                    // a panel re-numbers its streams, and a film that came
+                    // back under a new id would otherwise lose a correction
+                    // that is still perfectly good.
+                    name = prevTitleMovies[m.name] ?: m.name,
+                    providerName = m.name,
                 )
             }
             .chunked(500)
@@ -664,6 +720,8 @@ class ContentRepository(
                     imdbId = kept?.imdbId ?: sr.imdbId,
                     imdbRating = kept?.imdbRating ?: sr.imdbRating,
                     imdbVotes = kept?.imdbVotes ?: sr.imdbVotes,
+                    name = prevTitleSeries[sr.name] ?: sr.name,
+                    providerName = sr.name,
                 )
             }
             .chunked(500)
@@ -792,7 +850,7 @@ class ContentRepository(
         val json = xtream.seriesInfo(p, seriesId)
         val info = json.get("info")
         val episodesNode = json.get("episodes")
-        val seasons = SeriesEpisodes.parse(episodesNode)
+        val seasons = correctedSeasons(p, seriesId, SeriesEpisodes.parse(episodesNode))
 
         SeriesDetails(
             plot = info.str("plot").orEmpty(),
@@ -802,6 +860,47 @@ class ContentRepository(
             backdrop = info.get("backdrop_path").arr()?.firstOrNull()?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty(),
             seasons = seasons,
         )
+    }
+
+    /**
+     * The panel's episode lists, with TMDB's episode names where it has them.
+     *
+     * Panels are at their worst on episodes — `Episode 1`, `S02E03`, the
+     * series name twelve times over, or the release filename — and none of
+     * those tells a viewer picking a show up halfway what they are about to
+     * watch. Episode numbering needs no fuzzy matching, so once the series
+     * itself is identified the correction is exact. See [EpisodeTitles].
+     *
+     * Returns [seasons] untouched whenever anything is missing: no series row,
+     * no TMDB id on it (enrichment has not reached it yet), or TMDB does not
+     * answer. The episode list is the thing the viewer came for, so nothing
+     * here is allowed to be the reason it is empty.
+     */
+    private suspend fun correctedSeasons(
+        p: Profile,
+        seriesId: Long,
+        seasons: java.util.SortedMap<Int, List<EpisodeInfo>>,
+    ): java.util.SortedMap<Int, List<EpisodeInfo>> {
+        if (seasons.isEmpty()) return seasons
+        val row = runCatching { content.oneSeries("${p.id}:$seriesId") }.getOrNull()
+        val tmdbId = row?.tmdbId ?: 0L
+        if (tmdbId <= 0) return seasons
+        // Blank is not "off": TmdbClient falls back to the keyed proxy, so
+        // this works on an install where the viewer has configured nothing.
+        val client = TmdbClient(http, settings?.tmdbApiKey?.first().orEmpty())
+        val out = sortedMapOf<Int, List<EpisodeInfo>>()
+        seasons.forEach { (number, episodes) ->
+            val cacheKey = "$tmdbId:$number"
+            val facts = synchronized(seasonCache) { seasonCache[cacheKey] }
+                ?: client.season(tmdbId, number).also { fetched ->
+                    // Cached even when empty: a season TMDB does not have is
+                    // a permanent answer for this run, and not caching it
+                    // meant refetching the miss on every visit.
+                    synchronized(seasonCache) { seasonCache[cacheKey] = fetched }
+                }
+            out[number] = EpisodeTitles.merge(episodes, facts)
+        }
+        return out
     }
 
     suspend fun movieDetails(p: Profile, vodId: Long): MovieDetails = withContext(Dispatchers.IO) {

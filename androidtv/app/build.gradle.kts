@@ -26,8 +26,8 @@ android {
         applicationId = "tv.enktel.app"
         minSdk = 23
         targetSdk = 36
-        versionCode = 232
-        versionName = "1.105.0"
+        versionCode = 233
+        versionName = "1.106.0"
         vectorDrawables { useSupportLibrary = true }
 
         // These must be the host *this* Next.js app deploys to, which is
@@ -318,6 +318,17 @@ dependencies {
     // the user can pick a target folder (USB, external SD, NAS via
     // DocumentsUI) and have it treated as a plain folder for writes.
     implementation(libs.documentfile)
+
+    // Sign-in by phone. The TV draws a QR code; the phone flavour reads one
+    // with its camera. zxing does both and needs no Play Services, which Fire
+    // TV does not have.
+    implementation(libs.zxing.core)
+    // Camera frames for the scanner. Mobile only — the TV flavour has no
+    // camera and never asks for one.
+    "mobileImplementation"(libs.camera.core)
+    "mobileImplementation"(libs.camera.camera2)
+    "mobileImplementation"(libs.camera.lifecycle)
+    "mobileImplementation"(libs.camera.view)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

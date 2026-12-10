@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DownloadEntry::class, UserList::class, UserListItem::class,
         MovieFts::class, SeriesFts::class,
     ],
-    version = 21, // v21 stores real release and last-air dates on films and series
+    version = 22, // v22 keeps the line's own title beside the corrected one
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -342,6 +342,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // The line's own title, kept so a corrected one can be told
+                // apart from it — and put back after a sync.
+                //
+                // `name` is where the corrected title goes, so that every
+                // screen, rail and query shows it without being taught
+                // about a second column. A sync clears the catalogue and
+                // re-inserts it from the panel payload, so the correction
+                // would be undone every refresh if there were nothing to
+                // recognise it by; it is recognisable as "name differs from
+                // providerName".
+                //
+                // Blank on every existing row, which reads as "these are
+                // the same" — true of a catalogue nothing has corrected
+                // yet. MetadataEnrichmentWorker fills it in as it goes.
+                db.execSQL("ALTER TABLE movies ADD COLUMN providerName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE series ADD COLUMN providerName TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         private val MIGRATION_20_21 = object : Migration(20, 21) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // Real dates, not just the year.
@@ -385,6 +406,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
                     MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
                     MIGRATION_20_21,
+                    MIGRATION_21_22,
                 )
                 // Last resort only. Anything that reaches this line has lost the
                 // user's profiles, favourites, watch progress, recordings and

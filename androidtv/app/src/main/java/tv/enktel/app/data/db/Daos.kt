@@ -176,10 +176,10 @@ interface ContentDao {
      * the sync, to be used for five fields. Room projects straight into
      * [CarryOver] instead.
      */
-    @Query("SELECT `key`, firstSeenAt, imdbId, imdbRating, imdbVotes FROM movies WHERE profileId = :profileId")
+    @Query("SELECT `key`, firstSeenAt, imdbId, imdbRating, imdbVotes, name, providerName FROM movies WHERE profileId = :profileId")
     suspend fun movieCarryOver(profileId: Long): List<CarryOver>
 
-    @Query("SELECT `key`, firstSeenAt, imdbId, imdbRating, imdbVotes FROM series WHERE profileId = :profileId")
+    @Query("SELECT `key`, firstSeenAt, imdbId, imdbRating, imdbVotes, name, providerName FROM series WHERE profileId = :profileId")
     suspend fun seriesCarryOver(profileId: Long): List<CarryOver>
 
     // ---- narrow reads ---------------------------------------------------
@@ -246,6 +246,14 @@ interface ContentDao {
      * ever writes it.
      */
     @Query("""UPDATE movies SET tmdbId = :tmdbId, studios = :studios, tags = :tags,
+             name = CASE WHEN :canonicalTitle != '' THEN :canonicalTitle ELSE name END,
+             -- Every assignment in one UPDATE is evaluated against the row
+             -- as it was, so this `name` is the line's own title and not the
+             -- corrected one assigned above, whichever order they are written
+             -- in. Only set once: a second correction must not overwrite the
+             -- provider's title with the first correction.
+             providerName = CASE WHEN :canonicalTitle != '' AND providerName = ''
+                                 THEN name ELSE providerName END,
              genre = :genre, year = :year, `cast` = :cast, director = :director,
              plot = CASE WHEN :plot != '' THEN :plot ELSE plot END,
              poster = CASE WHEN poster != '' THEN poster ELSE :poster END,
@@ -254,6 +262,7 @@ interface ContentDao {
              releaseDate = CASE WHEN :releaseDate != '' THEN :releaseDate ELSE releaseDate END,
              enrichedAt = :now WHERE key = :key""")
     suspend fun enrichMovie(
+        canonicalTitle: String,
         key: String, tmdbId: Long, studios: String, tags: String,
         genre: String, year: Int, cast: String, director: String,
         plot: String, poster: String, backdrop: String, runtimeMins: Int,
@@ -261,6 +270,14 @@ interface ContentDao {
     )
 
     @Query("""UPDATE series SET tmdbId = :tmdbId, studios = :studios, tags = :tags,
+             name = CASE WHEN :canonicalTitle != '' THEN :canonicalTitle ELSE name END,
+             -- Every assignment in one UPDATE is evaluated against the row
+             -- as it was, so this `name` is the line's own title and not the
+             -- corrected one assigned above, whichever order they are written
+             -- in. Only set once: a second correction must not overwrite the
+             -- provider's title with the first correction.
+             providerName = CASE WHEN :canonicalTitle != '' AND providerName = ''
+                                 THEN name ELSE providerName END,
              genre = :genre, year = :year, `cast` = :cast, director = :director,
              plot = CASE WHEN :plot != '' THEN :plot ELSE plot END,
              poster = CASE WHEN poster != '' THEN poster ELSE :poster END,
@@ -270,6 +287,7 @@ interface ContentDao {
              lastAirDate = CASE WHEN :lastAirDate != '' THEN :lastAirDate ELSE lastAirDate END,
              enrichedAt = :now WHERE key = :key""")
     suspend fun enrichSeries(
+        canonicalTitle: String,
         key: String, tmdbId: Long, studios: String, tags: String,
         genre: String, year: Int, cast: String, director: String,
         plot: String, poster: String, backdrop: String, runtimeMins: Int,
@@ -545,6 +563,25 @@ interface SearchDao {
 
     @Query("DELETE FROM movies_fts WHERE profileId = :profileId")
     suspend fun clearMovieIndex(profileId: Long)
+
+    /**
+     * Drop one title's index rows, so it can be re-indexed on its own.
+     *
+     * The index is otherwise only rebuilt by a full sync, which is right for
+     * a catalogue that was just replaced and wrong for a single row that
+     * enrichment has just given a corrected title: without this, a film
+     * renamed from `The300` to `300` stayed unsearchable under its real name
+     * until the next refresh.
+     *
+     * A DELETE then an INSERT rather than an UPDATE because an FTS table's
+     * contentless rows have no stable identity to update by — `rowid` is
+     * assigned by SQLite, and the row is keyed on `itemKey` only for us.
+     */
+    @Query("DELETE FROM movies_fts WHERE itemKey = :itemKey")
+    suspend fun unindexMovie(itemKey: String)
+
+    @Query("DELETE FROM series_fts WHERE itemKey = :itemKey")
+    suspend fun unindexSeries(itemKey: String)
 
     @Query("DELETE FROM series_fts WHERE profileId = :profileId")
     suspend fun clearSeriesIndex(profileId: Long)

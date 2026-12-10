@@ -165,6 +165,30 @@ data class Movie(
     // v1.20.0 metadata enrichment — populated first from Xtream (tmdbId), then
     // overwritten by MetadataEnrichmentWorker with the extended TMDB payload.
     val tmdbId: Long = 0,
+    /**
+     * Exactly what the line called this, kept even after [name] is corrected.
+     *
+     * Blank on a row that predates the correction pass, which reads as "the
+     * two are the same".
+     *
+     * ### Why two columns and not one
+     *
+     * Providers ship titles like `The300[FR]` and `the_threehundred(Eng)`,
+     * which make search and every metadata-driven rail useless, so [name]
+     * gets overwritten with the title TMDB knows — and then two things have
+     * to keep working. A sync clears the catalogue and re-inserts it from
+     * the panel payload, so the correction has to be recognisable
+     * afterwards in order to be put back: it is recognisable precisely as
+     * "[name] differs from this". And a viewer who has learnt to look for
+     * `The300` should still find the film once it displays as `300`, which
+     * is why the search index carries both.
+     *
+     * Holding the canonical title here instead, beside an untouched [name],
+     * was the first shape and is worse: every screen, rail and query that
+     * renders a title would have to be taught which column to prefer, and
+     * the one that was forgotten would be the bug.
+     */
+    val providerName: String = "",
     /** Comma-separated production studios (e.g. "Warner Bros.,Legendary"). */
     val studios: String = "",
     /**
@@ -240,6 +264,8 @@ data class Series(
     /** See [Movie.firstSeenAt]. */
     val firstSeenAt: Long = 0,
     val tmdbId: Long = 0,
+    /** Exactly what the line called this. See [Movie.providerName]. */
+    val providerName: String = "",
     val studios: String = "",
     val tags: String = "",
     /** See [Movie.releaseDate]. For a series this is TMDB's `first_air_date`. */
@@ -520,6 +546,17 @@ data class CarryOver(
     val imdbId: String,
     val imdbRating: Double,
     val imdbVotes: Int,
+    /**
+     * The name as it stands, and the name the line sent.
+     *
+     * Both, because a correction is recognisable only as the difference
+     * between them, and it has to survive the wipe for the same reason the
+     * IMDb columns do: re-resolving costs a TMDB search per row, and a
+     * catalogue that re-syncs nightly would spend its whole budget
+     * rediscovering titles it already knew.
+     */
+    val name: String,
+    val providerName: String,
 )
 
 /**

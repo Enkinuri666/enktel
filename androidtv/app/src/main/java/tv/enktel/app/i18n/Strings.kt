@@ -131,6 +131,18 @@ data class Strings(
     val serverOrLinkHelp: String,
     val signIn: String,
     val working: String,
+
+    // ---- signing in from a phone ---------------------------------------
+    val phoneSignIn: String,
+    val phoneSignInLede: String,
+    /** `%s` is an address like 192.168.1.40:8788. */
+    val phoneSignInTypeUrl: String,
+    /** `%s` is a duration like "9:12". */
+    val phoneSignInExpires: String,
+    val phoneSignInNoNetwork: String,
+    val phoneSignInNoPort: String,
+    val phoneSignInReceived: String,
+    val phoneSignInBack: String,
     val signingIn: String,
     val loadingChannels: String,
     val loadingGuide: String,
@@ -379,6 +391,18 @@ val EnglishStrings = Strings(
         "and often the login as well.",
     signIn = "Sign in",
     working = "Working…",
+
+    phoneSignIn = "Sign in with your phone",
+    phoneSignInLede = "Point your phone's camera at this code. Your phone opens a " +
+        "page with a proper keyboard, and what you type arrives here.",
+    phoneSignInTypeUrl = "Or open %s in your phone's browser",
+    phoneSignInExpires = "This code works for another %s",
+    phoneSignInNoNetwork = "This television is not on a network EnkTel can see. Put it " +
+        "on the same Wi-Fi as your phone and try again.",
+    phoneSignInNoPort = "This television would not let EnkTel listen for your phone. " +
+        "Sign in with the remote instead.",
+    phoneSignInReceived = "Got it from your phone…",
+    phoneSignInBack = "Type it with the remote instead",
     signingIn = "Signing in…",
     loadingChannels = "Loading your channels…",
     loadingGuide = "Loading the TV guide…",
@@ -518,6 +542,18 @@ val SerboCroatianStrings = Strings(
         "a često i podatke za prijavu.",
     signIn = "Prijavi se",
     working = "Radim…",
+
+    phoneSignIn = "Prijavite se telefonom",
+    phoneSignInLede = "Usmerite kameru telefona na ovaj kod. Telefon otvara stranicu " +
+        "sa pravom tastaturom, a ono što upišete stiže ovde.",
+    phoneSignInTypeUrl = "Ili otvorite %s u pregledaču na telefonu",
+    phoneSignInExpires = "Ovaj kod važi još %s",
+    phoneSignInNoNetwork = "Ovaj televizor nije na mreži koju EnkTel vidi. Povežite ga " +
+        "na isti Wi-Fi kao telefon i pokušajte ponovo.",
+    phoneSignInNoPort = "Ovaj televizor nije dozvolio EnkTel-u da sluša telefon. " +
+        "Prijavite se daljinskim upravljačem.",
+    phoneSignInReceived = "Primljeno sa telefona…",
+    phoneSignInBack = "Upišite daljinskim upravljačem",
     signingIn = "Prijavljivanje…",
     loadingChannels = "Učitavanje kanala…",
     loadingGuide = "Učitavanje TV vodiča…",

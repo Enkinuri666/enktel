@@ -84,8 +84,15 @@ fun OnboardingScreen(graph: AppGraph, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf("") }
+    /** Handed over to the phone instead of typed here. */
+    var usePhone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val t = LocalStrings.current
+
+    if (usePhone) {
+        PhoneSignInScreen(graph, onDone = onDone, onUseRemote = { usePhone = false })
+        return
+    }
 
     fun connect() {
         if (busy) return
@@ -113,38 +120,24 @@ fun OnboardingScreen(graph: AppGraph, onDone: () -> Unit) {
             }
             else -> Unit
         }
-        val name = SetupLink.suggestedName(setup)
         busy = true
         progress = t.signingIn
         scope.launch {
-            // The two refusals returned above, so only these two remain.
-            val result = when (setup) {
-                is Setup.Xtream -> graph.playlists.addXtream(name, setup.server, setup.username, setup.password)
-                is Setup.M3u -> graph.playlists.addM3u(name, setup.url, "", "")
-                is Setup.NeedsCredentials, is Setup.Unrecognised -> return@launch
-            }
-            result.fold(
-                onSuccess = { profile ->
-                    // Said out loud: importing a large playlist takes long
-                    // enough that a silent button reads as a hang.
-                    progress = t.loadingChannels
-                    runCatching { graph.content.refreshAll(profile) }
-                        .onFailure {
-                            error = t.errSignedInNoChannels.format(it.message)
-                        }
-                    progress = t.loadingGuide
-                    runCatching { graph.epg.refresh(profile) }
-                    graph.playlists.markSynced(profile)
+            when (val outcome = adoptSetup(graph, setup, t) { progress = it }) {
+                is Adopt.Ok -> {
+                    // A warning, not a refusal: the account is in, the
+                    // playlist did not load, and the viewer gets both facts.
+                    outcome.warning?.let { error = it }
                     busy = false
                     progress = ""
                     onDone()
-                },
-                onFailure = {
+                }
+                is Adopt.Failed -> {
                     busy = false
                     progress = ""
-                    error = friendly(it.message, t)
-                },
-            )
+                    error = outcome.message
+                }
+            }
         }
     }
 
@@ -235,6 +228,17 @@ fun OnboardingScreen(graph: AppGraph, onDone: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
 
+                // Offered as plainly as signing in, not tucked away: on a
+                // remote with no keyboard this is the faster road, and the
+                // viewer cannot know that until it is in front of them.
+                Spacer(Modifier.height(8.dp))
+                FocusButton(
+                    t.phoneSignIn,
+                    kind = ButtonKind.Tonal,
+                    onClick = { usePhone = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
                 if (!showLink) {
                     Spacer(Modifier.height(8.dp))
                     FocusButton(
@@ -275,6 +279,57 @@ fun OnboardingScreen(graph: AppGraph, onDone: () -> Unit) {
             }
         }
     }
+}
+
+/** What [adoptSetup] has to report back. */
+internal sealed interface Adopt {
+    /** The account is in. [warning] is set when the playlist would not load. */
+    data class Ok(val warning: String?) : Adopt
+
+    /** Nothing was added; [message] is ready to put on screen. */
+    data class Failed(val message: String) : Adopt
+}
+
+/**
+ * Add the profile a [Setup] describes, then pull its content and guide.
+ *
+ * Shared by the two ways into the app — typed on the remote, or handed over
+ * by a phone through [tv.enktel.app.data.pair.LoginHandoffServer] — so that
+ * the second one cannot drift into behaving differently from the first. The
+ * only difference between them is where the three strings came from.
+ *
+ * [onProgress] is called on the caller's dispatcher with text to show while
+ * this runs; an import of a large playlist takes long enough that silence
+ * reads as a hang.
+ */
+internal suspend fun adoptSetup(
+    graph: AppGraph,
+    setup: Setup,
+    t: Strings,
+    onProgress: (String) -> Unit,
+): Adopt {
+    val name = SetupLink.suggestedName(setup)
+    onProgress(t.signingIn)
+    val result = when (setup) {
+        is Setup.Xtream -> graph.playlists.addXtream(name, setup.server, setup.username, setup.password)
+        is Setup.M3u -> graph.playlists.addM3u(name, setup.url, "", "")
+        // Neither is a complete setup; callers screen for these first, and
+        // this is here so the compiler agrees rather than as a path taken.
+        is Setup.NeedsCredentials, is Setup.Unrecognised -> return Adopt.Failed(t.errAlmostThere)
+    }
+    return result.fold(
+        onSuccess = { profile ->
+            onProgress(t.loadingChannels)
+            var warning: String? = null
+            runCatching { graph.content.refreshAll(profile) }
+                .onFailure { warning = t.errSignedInNoChannels.format(it.message) }
+            onProgress(t.loadingGuide)
+            runCatching { graph.epg.refresh(profile) }
+            graph.playlists.markSynced(profile)
+            Adopt.Ok(warning)
+        },
+        onFailure = { Adopt.Failed(friendly(it.message, t)) },
+    )
 }
 
 /**

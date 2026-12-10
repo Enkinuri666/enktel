@@ -67,6 +67,16 @@ class TmdbClient(
         fun looksLikeImdbId(value: String): Boolean = IMDB_ID.matches(value.trim())
 
         /**
+         * This year, for bounding what counts as a release year.
+         *
+         * A parameter everywhere it is used, defaulted from here, so the
+         * title rules can be tested against a fixed year instead of drifting
+         * every January.
+         */
+        fun currentYear(): Int =
+            java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+
+        /**
          * Pull IMDb's id out of a TMDB payload, from wherever it put it.
          *
          * A movie carries `imdb_id` at the top level; a series carries it only
@@ -86,6 +96,18 @@ class TmdbClient(
 
     data class Enrichment(
         val tmdbId: Long,
+        /**
+         * TMDB's own title — `title` for a film, `name` for a series.
+         *
+         * Carried so a catalogue row can be relabelled with it. Providers
+         * ship titles like `The300[FR]` and `the_threehundred(Eng)`, which
+         * make search and every metadata-driven rail useless; this is the
+         * string that fixes them, and it arrives in the request already
+         * being made rather than costing another.
+         */
+        val title: String = "",
+        /** TMDB's original-language title, when it has one. */
+        val originalTitle: String = "",
         /** IMDb's `tt…` id, or blank when TMDB knows no mapping. */
         val imdbId: String = "",
         val overview: String,
@@ -140,31 +162,187 @@ class TmdbClient(
      * year turns "The Thing" from a coin-flip into an exact answer.
      */
     suspend fun search(title: String, year: Int, isSeries: Boolean): Long? =
-        withContext(Dispatchers.IO) {
-            val cleaned = TitleSanitizer.clean(title).trim()
-            if (cleaned.isBlank()) return@withContext null
+        resolve(title, year, isSeries)?.takeIf { it.enriches }?.tmdbId
 
-            val kind = if (isSeries) "tv" else "movie"
-            // TMDB dates the two media types differently.
-            val yearParam = when {
-                year <= 0 -> ""
-                isSeries -> "&first_air_date_year=$year"
-                else -> "&year=$year"
+    /**
+     * What [resolve] worked out about a catalogue row.
+     *
+     * Two decisions, not one, because they are not the same size.
+     * [enriches] says the id is good enough to hang a plot, a poster and a
+     * cast list on; [renames] says the agreement is strong enough to
+     * overwrite the title the provider sent. Taking a near neighbour's
+     * synopsis is a bad paragraph on one page; taking its name makes the
+     * film unfindable under its own.
+     */
+    data class Resolved(
+        val tmdbId: Long,
+        val title: String,
+        val year: Int,
+        val score: Double,
+        /** Which rung of [TitleQueries.candidates] found it. 0 is the first. */
+        val rung: Int,
+    ) {
+        val enriches: Boolean get() = score >= TitleMatch.ENRICH
+        val renames: Boolean get() = score >= TitleMatch.ACCEPT
+    }
+
+    /**
+     * Find the TMDB entry for a provider's title, and say how sure it is.
+     *
+     * The old behaviour was one search on the sanitised title, taking
+     * whatever came back first. Both halves of that are wrong for a real
+     * catalogue:
+     *
+     *  - Most provider titles are not searchable as sent. `The300[FR]` and
+     *    `the_threehundred(Eng)` return nothing like the film, and a line
+     *    full of titles in that shape enriched almost nothing however often
+     *    it was re-synced. [TitleQueries] turns each into a short ladder of
+     *    queries, boldest last.
+     *  - TMDB always answers, ranked by popularity, so the first result for a
+     *    query that did not quite work is a confident wrong film. Everything
+     *    is scored by [TitleMatch] and a weak best answer is reported as
+     *    weak rather than used as though it were strong.
+     *
+     * Stops at the first rung that produces a match strong enough to rename
+     * with; otherwise keeps the best thing it saw. [maxQueries] bounds the
+     * requests a single stubborn row can cost, because the rows are counted
+     * in the hundreds of thousands and the budget is shared.
+     */
+    suspend fun resolve(
+        rawTitle: String,
+        year: Int,
+        isSeries: Boolean,
+        thisYear: Int = currentYear(),
+        maxQueries: Int = 4,
+    ): Resolved? {
+        val candidates = TitleQueries.candidates(rawTitle, thisYear).take(maxQueries)
+        if (candidates.isEmpty()) return null
+        // The year in the title beats the one the catalogue claimed: a panel's
+        // own year field is frequently the date it ingested the file.
+        val wantYear = TitleQueries.yearIn(rawTitle, thisYear).takeIf { it > 0 } ?: year
+        var best: Resolved? = null
+        candidates.forEachIndexed { rung, query ->
+            if (best?.renames == true) return@forEachIndexed
+            val hits = searchHits(query, wantYear, isSeries)
+            val verdict = TitleMatch.best(query, wantYear, hits) ?: return@forEachIndexed
+            val resolved = Resolved(
+                tmdbId = verdict.hit.tmdbId,
+                title = verdict.hit.title,
+                year = verdict.hit.year,
+                score = verdict.score,
+                rung = rung,
+            )
+            if (best == null || resolved.score > (best?.score ?: 0.0)) best = resolved
+        }
+        return best
+    }
+
+    /**
+     * One TMDB search, as scoreable results.
+     *
+     * [year] is passed as TMDB's own filter *and* kept for scoring. The
+     * filter is not a substitute for the score: TMDB ignores it when it
+     * would leave no results, so a year that matches nothing quietly widens
+     * the search instead of narrowing it.
+     */
+    suspend fun searchHits(
+        query: String,
+        year: Int,
+        isSeries: Boolean,
+        limit: Int = 6,
+    ): List<TitleMatch.Hit> = withContext(Dispatchers.IO) {
+        val cleaned = query.trim()
+        if (cleaned.isBlank()) return@withContext emptyList()
+
+        val kind = if (isSeries) "tv" else "movie"
+        // TMDB dates the two media types differently.
+        val yearParam = when {
+            year <= 0 -> ""
+            isSeries -> "&first_air_date_year=$year"
+            else -> "&year=$year"
+        }
+        val url = "$apiBase/search/$kind?language=$LANG&include_adult=false" +
+            "&query=${java.net.URLEncoder.encode(cleaned, "UTF-8")}$yearParam"
+        val req = get(url)
+        val json: JsonElement = try {
+            http.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) return@withContext emptyList()
+                LenientJson.parseToJsonElement(r.body.string().ifBlank { "null" })
             }
-            val url = "$apiBase/search/$kind?language=$LANG&include_adult=false" +
-                "&query=${java.net.URLEncoder.encode(cleaned, "UTF-8")}$yearParam"
-            val req = get(url)
+        } catch (_: Throwable) {
+            return@withContext emptyList()
+        }
+        val results = (json as? JsonObject)?.get("results").arr().orEmpty()
+        results.take(limit).mapNotNull { hitOf(it) }
+    }
+
+    /** One search result, or null when it carries no usable id or title. */
+    private fun hitOf(node: JsonElement): TitleMatch.Hit? {
+        val id = node.int("id")?.toLong()?.takeIf { it > 0 } ?: return null
+        val title = (node.str("title") ?: node.str("name")).orEmpty()
+        if (title.isBlank()) return null
+        val date = (node.str("release_date") ?: node.str("first_air_date")).orEmpty()
+        val popularity =
+            (node.get("popularity") as? kotlinx.serialization.json.JsonPrimitive)
+                ?.content?.toDoubleOrNull() ?: 0.0
+        return TitleMatch.Hit(
+            tmdbId = id,
+            title = title,
+            originalTitle = (node.str("original_title") ?: node.str("original_name")).orEmpty(),
+            year = date.take(4).toIntOrNull() ?: 0,
+            popularity = popularity,
+        )
+    }
+
+    /** One episode, as TMDB has it. */
+    data class EpisodeFacts(
+        val episode: Int,
+        val title: String,
+        val overview: String,
+        val stillPath: String,
+        val airDate: String,
+    )
+
+    /**
+     * One season's episodes, keyed by episode number.
+     *
+     * Panels are at their worst here. A season arrives as `Episode 1`,
+     * `S02E03`, a scene filename, or the series name repeated twelve times,
+     * and a viewer picking up a show halfway cannot tell which episode they
+     * are about to watch. TMDB has the real names.
+     *
+     * Episode numbering is the one thing that needs no fuzzy matching: once
+     * the series itself is identified, season 2 episode 3 is season 2
+     * episode 3 on both sides. So this is keyed on the number and the caller
+     * does not have to score anything — which is why it is safe to let
+     * TMDB's name win outright here, where a film's title has to earn it.
+     *
+     * An empty map on any failure, which the caller reads as "keep what the
+     * panel sent".
+     */
+    suspend fun season(tmdbId: Long, seasonNumber: Int): Map<Int, EpisodeFacts> =
+        withContext(Dispatchers.IO) {
+            if (tmdbId <= 0 || seasonNumber < 0) return@withContext emptyMap()
+            val url = "$apiBase/tv/$tmdbId/season/$seasonNumber?language=$LANG"
             val json: JsonElement = try {
-                http.newCall(req).execute().use { r ->
-                    if (!r.isSuccessful) return@withContext null
+                http.newCall(get(url)).execute().use { r ->
+                    if (!r.isSuccessful) return@withContext emptyMap()
                     LenientJson.parseToJsonElement(r.body.string().ifBlank { "null" })
                 }
             } catch (_: Throwable) {
-                return@withContext null
+                return@withContext emptyMap()
             }
-            val first = (json as? JsonObject)?.get("results").arr()?.firstOrNull()
-                ?: return@withContext null
-            first.int("id")?.toLong()?.takeIf { it > 0 }
+            val episodes = (json as? JsonObject)?.get("episodes").arr().orEmpty()
+            episodes.mapNotNull { node ->
+                val number = node.int("episode_number") ?: return@mapNotNull null
+                EpisodeFacts(
+                    episode = number,
+                    title = node.str("name").orEmpty(),
+                    overview = node.str("overview").orEmpty(),
+                    stillPath = node.str("still_path").orEmpty(),
+                    airDate = node.str("air_date").orEmpty(),
+                )
+            }.associateBy { it.episode }
         }
 
     /**
@@ -345,6 +523,11 @@ class TmdbClient(
 
         Enrichment(
             tmdbId = tmdbId,
+            // A film is `title`, a series is `name`. Reading only one left
+            // every series without a canonical title to be renamed to.
+            title = (json.str("title") ?: json.str("name")).orEmpty(),
+            originalTitle =
+                (json.str("original_title") ?: json.str("original_name")).orEmpty(),
             imdbId = imdbIdOf(json),
             overview = json.str("overview").orEmpty(),
             genres = genres,

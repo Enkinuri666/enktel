@@ -32,6 +32,15 @@ object TmdbImages {
     fun backdrop(path: String?): String = url(path, BACKDROP_SIZE)
 
     /**
+     * An episode still, at the backdrop size.
+     *
+     * The same size as a backdrop because that is what it is used as: the
+     * image behind an episode row. TMDB serves stills from the same path
+     * space, so there is no separate size to pick.
+     */
+    fun still(path: String?): String = url(path, BACKDROP_SIZE)
+
+    /**
      * Empty for anything that is not a TMDB image path.
      *
      * The empty string rather than null because these are written straight into
