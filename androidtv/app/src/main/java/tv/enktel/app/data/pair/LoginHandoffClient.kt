@@ -6,6 +6,7 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import tv.enktel.app.data.db.Profile
+import java.util.concurrent.TimeUnit
 
 /**
  * Hands an existing sign-in to a television that is showing a QR code.
@@ -43,8 +44,10 @@ object LoginHandoffClient {
                 "This playlist has nothing to send — sign in on the phone first.",
             )
         val client = http.newBuilder()
-            .connectTimeout(java.time.Duration.ofSeconds(5))
-            .readTimeout(java.time.Duration.ofSeconds(10))
+            // The (long, TimeUnit) overloads, not the java.time.Duration
+            // ones: Duration arrived in API 26 and this app runs from 23.
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
             // The television answers the POST itself; a redirect here would
             // mean something else is on that port.
             .followRedirects(false)
