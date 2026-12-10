@@ -37,6 +37,8 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Glow
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import tv.enktel.app.ui.theme.EnktelBorder
+import tv.enktel.app.ui.theme.EnktelSolid
 import coil3.compose.AsyncImage
 import tv.enktel.app.ui.theme.EnktelBlue
 import tv.enktel.app.ui.theme.EnktelLive
@@ -53,8 +55,27 @@ import tv.enktel.app.ui.theme.EnktelTextDim
 private val FrostCorner = 16.dp
 private val Gold = Color(0xFFE9C46A)
 
-/** A frosted glass slab: translucent surface fill and a hairline top-lit edge. */
-fun Modifier.frostedGlass(corner: Dp = FrostCorner, alpha: Float = 0.72f): Modifier = this
+/**
+ * A frosted glass slab: translucent surface fill and a hairline top-lit edge.
+ *
+ * Under a solid palette (Broadcast) a panel that sits on the page is drawn as
+ * an opaque card with a plain hairline instead, because over a flat page the
+ * glass has nothing behind it to frost and only reads as haze. A panel laid
+ * over moving video passes [overVideo] and keeps the glass in every palette:
+ * there the translucency is what lets the picture show through.
+ */
+@Composable
+fun Modifier.frostedGlass(corner: Dp = FrostCorner, alpha: Float = 0.72f, overVideo: Boolean = false): Modifier =
+    if (EnktelSolid && !overVideo) {
+        this
+            .clip(RoundedCornerShape(corner))
+            .background(EnktelSurface, RoundedCornerShape(corner))
+            .border(1.dp, EnktelBorder, RoundedCornerShape(corner))
+    } else {
+        glassSlab(corner, alpha)
+    }
+
+private fun Modifier.glassSlab(corner: Dp, alpha: Float): Modifier = this
     .clip(RoundedCornerShape(corner))
     .background(
         Brush.verticalGradient(

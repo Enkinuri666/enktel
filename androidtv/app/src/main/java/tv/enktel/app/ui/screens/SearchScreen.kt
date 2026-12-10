@@ -191,7 +191,27 @@ fun SearchScreen(
                 )
                 if (query.length >= 2) {
                     Spacer(Modifier.height(12.dp))
-                    SegmentedControl(segments, scope0, onSelect = { scope0 = it })
+                    if (tv.enktel.app.ui.theme.EnktelSolid) {
+                        // Broadcast: the scopes as a row of chips with their
+                        // counts, and a scope with nothing in it left out
+                        // rather than offered as a dead end. "All" and the
+                        // scope already picked always stay, so the choice
+                        // never disappears from under the viewer.
+                        val shown = segments.filter {
+                            it.id == "all" || it.id == scope0 || (it.count ?: 0) > 0
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(items = shown, key = { seg: Segment -> seg.id }) { seg ->
+                                GlassChip(
+                                    seg.count?.let { "${seg.label} $it" } ?: seg.label,
+                                    selected = seg.id == scope0,
+                                    onClick = { scope0 = seg.id },
+                                )
+                            }
+                        }
+                    } else {
+                        SegmentedControl(segments, scope0, onSelect = { scope0 = it })
+                    }
                 }
             }
         }
@@ -224,7 +244,7 @@ fun SearchScreen(
         if (query.length >= 2 && channels.isEmpty() && movies.isEmpty() && series.isEmpty() && epg.isEmpty()) {
             item {
                 Column(Modifier.padding(horizontal = shape.padH, vertical = 24.dp)) {
-                    Text(t.noMatchesFor.format(query), color = androidx.compose.ui.graphics.Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(t.noMatchesFor.format(query), color = tv.enktel.app.ui.theme.EnktelText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))
                     Text(t.noMatchesHelp, color = EnktelTextDim, fontSize = 12.sp)
                 }

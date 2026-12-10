@@ -84,8 +84,14 @@ fun OnboardingScreen(graph: AppGraph, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf("") }
+    // Broadcast on a television opens on the phone code, not the form. A
+    // remote has no keyboard, and the code is the quicker road for nearly
+    // everyone; the form is one press away underneath it. Phones, and every
+    // other look, still open on the form.
+    val qrFirst = tv.enktel.app.BuildConfig.FLAVOR != "mobile" &&
+        tv.enktel.app.ui.theme.EnktelSolid
     /** Handed over to the phone instead of typed here. */
-    var usePhone by remember { mutableStateOf(false) }
+    var usePhone by remember { mutableStateOf(qrFirst) }
     val scope = rememberCoroutineScope()
     val t = LocalStrings.current
 
@@ -164,7 +170,15 @@ fun OnboardingScreen(graph: AppGraph, onDone: () -> Unit) {
                 Image(
                     painter = painterResource(R.drawable.logo_full),
                     contentDescription = "EnkTel IPTV",
-                    modifier = Modifier.width(if (roomy) 300.dp else 220.dp),
+                    // Smaller under Broadcast: the fields are the point of
+                    // this page, and the logo was the biggest thing on it.
+                    modifier = Modifier.width(
+                        when {
+                            tv.enktel.app.ui.theme.EnktelSolid -> if (roomy) 200.dp else 160.dp
+                            roomy -> 300.dp
+                            else -> 220.dp
+                        },
+                    ),
                 )
                 Spacer(Modifier.height(if (roomy) 24.dp else 12.dp))
 

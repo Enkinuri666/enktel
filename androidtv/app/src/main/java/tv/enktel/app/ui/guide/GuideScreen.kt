@@ -179,6 +179,18 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
         MobileGuideScreen(graph, nav)
         return
     }
+    // Broadcast packs the grid tighter: shorter rows and a narrower channel
+    // column, so a television shows two or three more channels at once
+    // without any text getting smaller. Every other look keeps its spacing.
+    val dense = tv.enktel.app.ui.theme.EnktelSolid
+    val rowHeight = if (dense) 50.dp else 56.dp
+    val channelWidth = if (dense) 184.dp else 210.dp
+    // Channel column plus the 6 dp gap before the programmes: where the
+    // timeline and the "now" line are anchored.
+    val gridLead = channelWidth + 6.dp
+    val cellPadV = if (dense) 4.dp else 6.dp
+    val titleLine = if (dense) 17.sp else androidx.compose.ui.unit.TextUnit.Unspecified
+    val timeLine = if (dense) 15.sp else androidx.compose.ui.unit.TextUnit.Unspecified
     val profile by produceState<Profile?>(initialValue = null) { value = graph.playlists.activeProfile() }
     val p = profile ?: return
     val scope = rememberCoroutineScope()
@@ -388,7 +400,7 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
             (DP_PER_HOUR.value * ((now - dayStart).toFloat() / HOUR)).dp
         } else null
         Row(Modifier.fillMaxWidth()) {
-            Spacer(Modifier.width(216.dp))
+            Spacer(Modifier.width(gridLead))
             Box {
                 Row(Modifier.horizontalScroll(hScroll, enabled = false)) {
                     repeat(24) { h ->
@@ -428,16 +440,16 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
         // the one playing right now — the question most people have when
         // they open the Guide. The overlay shares the same horizontal scroll
         // state as the rows, so a scroll of the grid carries the line with
-        // it; the first 216 dp (channel column + gap) is a fixed anchor, and
-        // the line is positioned at 216 dp + nowOffset relative to the scroll
+        // it; the channel column plus its gap (gridLead) is a fixed anchor, and
+        // the line is positioned at gridLead + nowOffset relative to the scroll
         // viewport. A 1-dp inset keeps the 2-dp line centred on the moment.
         Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
             items(channels, key = { it.key }) { ch ->
-                Row(Modifier.fillMaxWidth().height(56.dp).padding(vertical = 2.dp)) {
+                Row(Modifier.fillMaxWidth().height(rowHeight).padding(vertical = 2.dp)) {
                     Surface(
                         onClick = { nav.navigate("live?ch=${ch.key}") },
-                        modifier = Modifier.width(210.dp).fillMaxSize()
+                        modifier = Modifier.width(channelWidth).fillMaxSize()
                             // Landing on the channel name should describe what
                             // is on it right now, not leave the dock showing
                             // whatever row you came from.
@@ -567,7 +579,7 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
                                         Column(
                                             Modifier.padding(
                                                 start = if (isNow) 7.dp else 9.dp,
-                                                end = 6.dp, top = 6.dp, bottom = 6.dp,
+                                                end = 6.dp, top = cellPadV, bottom = cellPadV,
                                             ),
                                         ) {
                                             Text(
@@ -578,6 +590,7 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
                                                 // washes out entirely on the
                                                 // cheaper panels this runs on.
                                                 prog.title, fontSize = 14.sp, maxLines = 1,
+                                                lineHeight = titleLine,
                                                 overflow = TextOverflow.Ellipsis,
                                                 fontWeight = if (isNow) FontWeight.Bold else FontWeight.Medium,
                                             )
@@ -591,6 +604,7 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
                                                 Text(
                                                     "${TimeFormat.format("HH:mm", prog.startMs)} – ${TimeFormat.format("HH:mm", prog.endMs)}",
                                                     fontSize = 12.sp,
+                                                    lineHeight = timeLine,
                                                     color = if (isPast) EnktelTextFaint else EnktelTextDim,
                                                     maxLines = 1,
                                                 )
@@ -629,7 +643,7 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
                     .horizontalScroll(hScroll, enabled = false),
                 verticalAlignment = Alignment.Top,
             ) {
-                Spacer(Modifier.width(216.dp + off - 1.dp))
+                Spacer(Modifier.width(gridLead + off - 1.dp))
                 Box(
                     Modifier
                         .width(2.dp)
@@ -1038,12 +1052,19 @@ private fun GuideCategoryColumn(
 
 @Composable
 private fun GuideCategoryItem(label: String, selected: Boolean, onClick: () -> Unit) {
+    // Under Broadcast the unselected groups step back to the dim text colour,
+    // so the one that is picked is the only bright thing in the column.
+    val quiet = tv.enktel.app.ui.theme.EnktelSolid && !selected
     Surface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) EnktelBlue else Color.Transparent,
-            contentColor = if (selected) tv.enktel.app.ui.theme.EnktelOnPrimary else tv.enktel.app.ui.theme.EnktelText,
+            contentColor = when {
+                selected -> tv.enktel.app.ui.theme.EnktelOnPrimary
+                quiet -> EnktelTextDim
+                else -> tv.enktel.app.ui.theme.EnktelText
+            },
             focusedContainerColor = if (selected) EnktelBlue else EnktelSurfaceHigh,
             focusedContentColor = if (selected) tv.enktel.app.ui.theme.EnktelOnPrimary else tv.enktel.app.ui.theme.EnktelText,
         ),

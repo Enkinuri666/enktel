@@ -55,6 +55,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -73,6 +74,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.enktel.app.ui.theme.EnktelBg
+import tv.enktel.app.ui.theme.EnktelBorder
+import tv.enktel.app.ui.theme.EnktelSolid
 import tv.enktel.app.ui.theme.EnktelBlue
 import tv.enktel.app.ui.theme.EnktelBrandGradient
 import tv.enktel.app.ui.theme.EnktelSurface
@@ -353,6 +356,8 @@ fun TvNavShell(
             // inherits the inset without needing to know the rail exists.
             content(PaddingValues(start = RAIL_COLLAPSED))
         }
+        // Read here: drawBehind's lambda is not a composable scope.
+        val railHairline = EnktelBorder
         Column(
             Modifier
                 .width(width)
@@ -365,22 +370,42 @@ fun TvNavShell(
                 // v1.89 frosted-glass panel: a tinted translucent slab with a
                 // rounded trailing edge and a hairline highlight, as in the
                 // redesign, rather than a gradient that fades into the art.
-                .padding(vertical = 8.dp)
-                .clip(RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            EnktelSurfaceHigh.copy(alpha = 0.86f),
-                            EnktelSurface.copy(alpha = 0.92f),
-                        ),
-                    ),
-                )
-                .border(
-                    1.dp,
-                    Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f)),
-                    ),
-                    RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                .then(
+                    if (EnktelSolid) {
+                        // Broadcast: a plain opaque column, full height,
+                        // with one hairline on the content side. Solid like the
+                        // rest of the page, so the artwork beside it is the
+                        // only thing on screen with colour in it.
+                        Modifier
+                            .background(EnktelSurface)
+                            .drawBehind {
+                                drawLine(
+                                    color = railHairline,
+                                    start = androidx.compose.ui.geometry.Offset(size.width - 0.5f, 0f),
+                                    end = androidx.compose.ui.geometry.Offset(size.width - 0.5f, size.height),
+                                    strokeWidth = 1f,
+                                )
+                            }
+                    } else {
+                        Modifier
+                            .padding(vertical = 8.dp)
+                            .clip(RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        EnktelSurfaceHigh.copy(alpha = 0.86f),
+                                        EnktelSurface.copy(alpha = 0.92f),
+                                    ),
+                                ),
+                            )
+                            .border(
+                                1.dp,
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f)),
+                                ),
+                                RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                            )
+                    },
                 )
                 // `hasFocus` on the outer Column covers any descendant, so the
                 // rail flips open the moment D-Pad-Left brings focus onto any
@@ -481,6 +506,7 @@ private fun NavRailItem(
     showLabel: Boolean,
     onClick: () -> Unit,
 ) {
+    val solid = EnktelSolid
     var focused by remember { mutableStateOf(false) }
 
     // Focus is carried by one thing now: a filled gradient.
@@ -559,7 +585,13 @@ private fun NavRailItem(
                 // Selected: a frosted light pill with a hairline edge.
                 // Focused: the accent fills in on top and the edge turns cyan.
                 .background(
-                    if (selected) Color.White.copy(alpha = 0.10f) else Color.Transparent,
+                    when {
+                        !selected -> Color.Transparent
+                        // Broadcast: the selected row is a step up in tone, not
+                        // a white wash, so it reads as part of the same panel.
+                        solid -> EnktelSurfaceHigh
+                        else -> Color.White.copy(alpha = 0.10f)
+                    },
                     RoundedCornerShape(12.dp),
                 )
                 .background(EnktelBlue.copy(alpha = 0.22f * fillAlpha), RoundedCornerShape(12.dp))
@@ -567,6 +599,7 @@ private fun NavRailItem(
                     width = if (focused) 1.5.dp else 1.dp,
                     color = when {
                         focused -> EnktelBlue.copy(alpha = fillAlpha)
+                        selected && solid -> Color.Transparent
                         selected -> Color.White.copy(alpha = 0.22f)
                         else -> Color.Transparent
                     },

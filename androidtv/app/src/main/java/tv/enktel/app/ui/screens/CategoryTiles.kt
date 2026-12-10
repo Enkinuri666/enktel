@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LiveTv
@@ -50,6 +51,12 @@ import tv.enktel.app.ui.components.tapClick
 import tv.enktel.app.ui.components.tvRailFocus
 import tv.enktel.app.ui.theme.EnktelBlue
 import tv.enktel.app.ui.theme.EnktelBlueDeep
+import tv.enktel.app.ui.theme.EnktelFocusRingWidth
+import tv.enktel.app.ui.theme.EnktelSolid
+import tv.enktel.app.ui.theme.EnktelSurface
+import tv.enktel.app.ui.theme.EnktelSurfaceHigh
+import tv.enktel.app.ui.theme.EnktelText
+import tv.enktel.app.ui.theme.EnktelType
 import tv.enktel.app.ui.theme.EnktelLive
 import tv.enktel.app.ui.theme.EnktelOk
 import tv.enktel.app.ui.theme.EnktelPurple
@@ -166,6 +173,7 @@ private fun CategoryTile(c: HomeCategory, compact: Boolean, onClick: () -> Unit)
     )
     val from = c.from()
     val to = c.to()
+    val solid = EnktelSolid
 
     Surface(
         onClick = onClick,
@@ -179,7 +187,7 @@ private fun CategoryTile(c: HomeCategory, compact: Boolean, onClick: () -> Unit)
                 elevation = elevation,
                 shape = RoundedCornerShape(16.dp),
                 clip = false,
-                spotColor = if (focused) from else Color.Black,
+                spotColor = if (focused && !solid) from else Color.Black,
             )
             .onFocusChanged { focused = it.isFocused }
             .tapClick(onClick),
@@ -195,12 +203,17 @@ private fun CategoryTile(c: HomeCategory, compact: Boolean, onClick: () -> Unit)
         ),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = androidx.tv.material3.Border(
-                border = androidx.compose.foundation.BorderStroke(2.dp, Color.White),
+                border = androidx.compose.foundation.BorderStroke(
+                    if (solid) EnktelFocusRingWidth else 2.dp,
+                    if (solid) EnktelBlue else Color.White,
+                ),
                 shape = RoundedCornerShape(16.dp),
             ),
         ),
     ) {
-        Box(
+        if (solid) {
+            SolidCategoryTile(c, from = from, focused = focused, compact = compact)
+        } else Box(
             Modifier
                 .fillMaxSize()
                 .background(
@@ -240,4 +253,48 @@ private fun CategoryTile(c: HomeCategory, compact: Boolean, onClick: () -> Unit)
         }
     }
     Spacer(Modifier.width(0.dp))
+}
+
+/**
+ * Broadcast: the same tile without the gradient.
+ *
+ * A neutral card, a step lighter when focused, with the category's hue kept
+ * where it still does its job — the icon and the disc behind it — so Live,
+ * Movies, Series and Sports remain the colours people learned, but the row no
+ * longer reads as four blocks of saturated paint ahead of the actual content.
+ */
+@Composable
+private fun SolidCategoryTile(c: HomeCategory, from: Color, focused: Boolean, compact: Boolean) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(if (focused) EnktelSurfaceHigh else EnktelSurface),
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(if (compact) 12.dp else 16.dp)
+                .size(if (compact) 40.dp else 56.dp)
+                .clip(CircleShape)
+                .background(from.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                c.icon,
+                contentDescription = null,
+                tint = from,
+                modifier = Modifier.size(if (compact) 22.dp else 30.dp),
+            )
+        }
+        Text(
+            tv.enktel.app.i18n.LocalStrings.current.navLabel(c.navId).orEmpty(),
+            color = EnktelText,
+            style = EnktelType.title,
+            fontSize = if (compact) 15.sp else 20.sp,
+            maxLines = 1,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(if (compact) 12.dp else 16.dp),
+        )
+    }
 }

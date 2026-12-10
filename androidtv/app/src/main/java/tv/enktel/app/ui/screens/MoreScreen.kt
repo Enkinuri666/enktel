@@ -77,7 +77,7 @@ fun MoreScreen(onSelect: (String) -> Unit) {
     // grey tiles on whatever happens to be behind is not a design.
     Column(Modifier.fillMaxSize().background(EnktelBg)) {
         Column(Modifier.padding(start = gutter, top = 28.dp, end = gutter, bottom = 4.dp)) {
-            Text(t.navMore, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(t.navMore, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White, fontFamily = tv.enktel.app.ui.theme.EnktelDisplayFamily)
             Spacer(Modifier.height(4.dp))
             Text(
                 t.moreSubtitle,
@@ -98,20 +98,40 @@ fun MoreScreen(onSelect: (String) -> Unit) {
         // phone, where eight rows already overflow the screen and are meant
         // to scroll. The upper bound is so that a short list on a tall screen
         // does not become three enormous slabs.
+        // Broadcast splits the page in two, under plain headings: places to
+        // find something, then what the viewer has saved. Every other look
+        // keeps the single grid. Either way it is the same destinations, in
+        // the rail's order within each group, none of them removed.
+        val solid = tv.enktel.app.ui.theme.EnktelSolid
+        val groups = remember(items, solid, t) {
+            if (!solid) {
+                listOf<Pair<String?, List<TvNavItem>>>(null to items)
+            } else {
+                val (library, browse) = items.partition { it.id in MORE_LIBRARY_IDS }
+                listOf<Pair<String?, List<TvNavItem>>>(
+                    t.moreGroupBrowse to browse,
+                    t.moreGroupLibrary to library,
+                ).filter { it.second.isNotEmpty() }
+            }
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val gap = 12.dp
             val minTile = 240.dp
             val top = 16.dp
             val bottom = 48.dp
+            val headerHeight = 28.dp
             val cols = (((maxWidth - gutter * 2) + gap) / (minTile + gap)).toInt().coerceAtLeast(1)
-            val rows = (items.size + cols - 1) / cols
+            val rows = groups.sumOf { (_, g) -> (g.size + cols - 1) / cols }
+            val headers = groups.count { it.first != null }
             // Only where there is room going spare. A phone is one column of
             // eight, which already fills the screen; giving those rows a fixed
             // height cost two of the blurbs their second line.
             val rowHeight = if (narrow) {
                 null
             } else {
-                ((maxHeight - top - bottom - gap * (rows - 1)) / rows)
+                // Every gap between lines of the grid, headers included.
+                val lines = rows + headers
+                ((maxHeight - top - bottom - headerHeight * headers - gap * (lines - 1)) / rows)
                     .coerceIn(MORE_TILE_MIN, MORE_TILE_MAX)
             }
             LazyVerticalGrid(
@@ -121,18 +141,45 @@ fun MoreScreen(onSelect: (String) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalArrangement = Arrangement.spacedBy(gap),
             ) {
-                items(items, key = { it.id }) { item ->
-                    MoreTile(
-                        item,
-                        blurb = t.moreBlurb(item.id).orEmpty(),
-                        height = rowHeight,
-                        onClick = { onSelect(item.route) },
-                    )
+                groups.forEach { (heading, group) ->
+                    if (heading != null) {
+                        item(
+                            key = "header:$heading",
+                            span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth().height(headerHeight),
+                                contentAlignment = Alignment.BottomStart,
+                            ) {
+                                Text(
+                                    heading,
+                                    style = tv.enktel.app.ui.theme.EnktelType.label,
+                                    color = EnktelTextDim,
+                                )
+                            }
+                        }
+                    }
+                    items(group, key = { it.id }) { item ->
+                        MoreTile(
+                            item,
+                            blurb = t.moreBlurb(item.id).orEmpty(),
+                            height = rowHeight,
+                            onClick = { onSelect(item.route) },
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/**
+ * The destinations Broadcast files under "Your library": what the viewer
+ * saved, built or recorded. Everything else on More is a place to find
+ * something, so a destination added to the rail later lands there by default
+ * rather than vanishing.
+ */
+private val MORE_LIBRARY_IDS = setOf("watchlist", "lists", "recordings", "downloads")
 
 /** What a tile was before it filled the page: padding, icon, padding. */
 private val MORE_TILE_MIN = 76.dp

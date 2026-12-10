@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,12 +83,19 @@ fun PhoneSignInScreen(
     var progress by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var remaining by remember { mutableStateOf(LoginHandoff.SESSION_MINUTES * 60) }
+    /**
+     * Which code this is. Under Broadcast this screen is the first thing a
+     * new television shows, and it can sit there far longer than the ten
+     * minutes a code lives, so an expired code is replaced with a fresh one
+     * rather than left as an error on the welcome screen.
+     */
+    var round by remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
         onDispose { server.stop() }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(round) {
         val ip = withContext(Dispatchers.IO) { LanShareFiles.localAddress() }
         if (ip == null) { fault = t.phoneSignInNoNetwork; return@LaunchedEffect }
         val run = withContext(Dispatchers.IO) {
@@ -132,7 +140,14 @@ fun PhoneSignInScreen(
         while (true) {
             val left = LoginHandoff.secondsLeft(run.startedAt, System.currentTimeMillis())
             remaining = left
-            if (left <= 0L) { server.stop(); started = null; fault = t.phoneSignInNoPort; break }
+            if (left <= 0L) {
+                server.stop()
+                started = null
+                // A sign-in already under way keeps its old ending: nothing
+                // new is listening, and the screen says so.
+                if (progress.isBlank()) round++ else fault = t.phoneSignInNoPort
+                break
+            }
             delay(1000)
         }
     }
@@ -214,7 +229,10 @@ fun PhoneSignInScreen(
                 Spacer(Modifier.height(24.dp))
                 FocusButton(
                     t.phoneSignInBack,
-                    kind = ButtonKind.Ghost,
+                    // Under Broadcast this screen comes first on a television,
+                    // so typing with the remote is the second way in rather
+                    // than a way back, and it gets a button that reads as one.
+                    kind = if (tv.enktel.app.ui.theme.EnktelSolid) ButtonKind.Tonal else ButtonKind.Ghost,
                     onClick = { server.stop(); onUseRemote() },
                 )
             }

@@ -60,7 +60,7 @@ fun UnavailableScreen(nav: NavHostController, name: String, kind: String) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Not on your playlist", color = Color.White, fontSize = 26.sp)
+        Text("Not on your playlist", color = Color.White, fontSize = 26.sp, fontFamily = tv.enktel.app.ui.theme.EnktelDisplayFamily)
         Spacer(Modifier.height(12.dp))
         Text(
             if (name.isBlank()) {
