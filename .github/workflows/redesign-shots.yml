@@ -1,0 +1,73 @@
+name: Redesign screenshots (temporary)
+
+# Temporary, for checking the Broadcast redesign in PR #296: renders every
+# ScreenshotCaptureTest screen for main (before) and this branch (after), both
+# flavours, and uploads them as artifacts. Removed again before the merge.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/redesign-shots.yml'
+      - 'androidtv/**'
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+        flavour: [Mobile, Tv]
+    defaults:
+      run:
+        working-directory: androidtv
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.side == 'before' && github.event.pull_request.base.sha || github.event.pull_request.head.sha }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK 37.1
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.1" "build-tools;37.0.0"
+        working-directory: .
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('androidtv/gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
+      - name: Capture
+        timeout-minutes: 30
+        continue-on-error: true
+        run: |
+          D="$GITHUB_WORKSPACE/shots"
+          mkdir -p "$D"
+          ./gradlew :app:test${{ matrix.flavour }}DebugUnitTest --no-daemon --continue \
+            -Penktel.shots=1 "-Penktel.shots.dir=$D" \
+            --tests '*ScreenshotCaptureTest'
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.side }}-${{ matrix.flavour }}
+          path: |
+            shots/
+            androidtv/app/build/reports/tests/
+          if-no-files-found: warn
