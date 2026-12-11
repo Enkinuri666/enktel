@@ -47,6 +47,14 @@ jobs:
           key: robolectric-${{ runner.os }}-${{ hashFiles('androidtv/gradle/libs.versions.toml') }}
           restore-keys: |
             robolectric-${{ runner.os }}-
+      - name: Draw in each side's default look
+        # The harness calls EnktelTheme() without a theme, which falls back to
+        # Aurora on both sides. Pin each side to the default a new viewer gets.
+        run: |
+          T=${{ matrix.side == 'before' && 'frost' || 'broadcast' }}
+          sed -i "s/EnktelTheme(lang = lang)/EnktelTheme(themeId = \"$T\", lang = lang)/" \
+            app/src/test/java/tv/enktel/app/ScreenshotCaptureTest.kt
+          grep -n 'EnktelTheme(themeId' app/src/test/java/tv/enktel/app/ScreenshotCaptureTest.kt
       - name: Capture
         timeout-minutes: 30
         continue-on-error: true
@@ -76,6 +84,7 @@ jobs:
           path: raw
       - name: Shrink to JPEG
         run: |
+          rm -rf .broadcast-check
           python3 -m pip install --quiet pillow
           python3 - <<'PY'
           import os
