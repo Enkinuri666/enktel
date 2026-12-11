@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ matrix.side == 'before' && '9ff1eeb7f2195ca7457a00cd8c5ff75899964608' || '47ec7c6efdd2cfc231dcbd6499e66dd550681dbb' }}
+          ref: ${{ matrix.side == 'before' && '9ff1eeb7f2195ca7457a00cd8c5ff75899964608' || '4306d26ac28ed47d2f089f9300be51cca020ebb4' }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
