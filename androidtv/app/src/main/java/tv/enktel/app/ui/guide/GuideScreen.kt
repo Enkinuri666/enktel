@@ -179,12 +179,13 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
         MobileGuideScreen(graph, nav)
         return
     }
-    // Broadcast packs the grid tighter: shorter rows and a narrower channel
-    // column, so a television shows two or three more channels at once
+    // Broadcast packs the grid tighter: shorter rows, so a television shows two or three more channels at once
     // without any text getting smaller. Every other look keeps its spacing.
     val dense = tv.enktel.app.ui.theme.EnktelSolid
     val rowHeight = if (dense) 50.dp else 56.dp
-    val channelWidth = if (dense) 184.dp else 210.dp
+    // The column keeps its width: at 184 dp every "AU | Channel 7 HD" wrapped
+    // onto a second line, which cost more than the 26 dp gained.
+    val channelWidth = 210.dp
     // Channel column plus the 6 dp gap before the programmes: where the
     // timeline and the "now" line are anchored.
     val gridLead = channelWidth + 6.dp

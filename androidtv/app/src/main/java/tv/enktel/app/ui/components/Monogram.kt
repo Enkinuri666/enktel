@@ -130,6 +130,11 @@ private fun SolidMonogram(name: String, modifier: Modifier) {
     ) {
         val side = minOf(maxWidth, maxHeight).value
         val size = (side * (if (letters.length > 2) 0.30f else 0.36f)).coerceIn(10f, 48f)
+        // A wide, short plate is a card with its title laid over the lower
+        // half (Search, the Home rails). There the bar landed on the title
+        // itself, so it is only drawn where the plate has room below the
+        // letters.
+        val roomForBar = maxHeight >= maxWidth * 0.8f
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 letters,
@@ -139,7 +144,7 @@ private fun SolidMonogram(name: String, modifier: Modifier) {
                 fontFamily = if (EnktelBrandType) EnktelFonts.display else null,
                 maxLines = 1,
             )
-            Box(
+            if (roomForBar) Box(
                 Modifier
                     .padding(top = (size * 0.18f).coerceAtLeast(2f).dp)
                     .width((size * 0.9f).dp)

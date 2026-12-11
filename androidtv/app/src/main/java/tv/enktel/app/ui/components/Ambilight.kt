@@ -115,6 +115,9 @@ fun AmbilightGlow(
     fallback: Color = EnktelBlue,
 ) {
     val animated = rememberDominantColor(imageUrl, fallback)
+    // Broadcast keeps the page near-black: the glow comes from a poster or
+    // not at all, never from the accent standing in for a missing one.
+    if (tv.enktel.app.ui.theme.EnktelSolid && imageUrl.isNullOrBlank()) return
     Box(
         modifier
             .fillMaxSize()
