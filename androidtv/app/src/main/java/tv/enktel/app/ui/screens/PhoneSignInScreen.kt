@@ -235,6 +235,15 @@ fun PhoneSignInScreen(
                     kind = if (tv.enktel.app.ui.theme.EnktelSolid) ButtonKind.Tonal else ButtonKind.Ghost,
                     onClick = { server.stop(); onUseRemote() },
                 )
+                // On a television this is now the first screen a new viewer
+                // sees, so the free-trial pointer the form carries is here too.
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    t.noAccountYet.format(tv.enktel.app.data.repo.Subscribe.SHORT_TRIAL),
+                    style = EnktelType.caption,
+                    color = EnktelTextDim,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }

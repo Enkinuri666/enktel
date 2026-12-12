@@ -159,7 +159,10 @@ class ScreenshotCaptureTest {
         )
         warmNativeGraphics()
         rule.setContent {
-            EnktelTheme(lang = lang) {
+            // The look a new viewer gets. Left unset, EnktelTheme falls back
+            // to Aurora, and the 1.107.0 before/after renders showed Aurora on
+            // both sides instead of Frost and Broadcast.
+            EnktelTheme(themeId = "broadcast", lang = lang) {
                 Box(Modifier.fillMaxSize().background(EnktelBg)) { content() }
             }
         }

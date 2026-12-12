@@ -1695,7 +1695,7 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
         if (category == "Appearance") {
         Spacer(Modifier.height(10.dp))
         SettingsGroupTitle("Appearance")
-        val themeId by graph.settings.theme.collectAsStateWithLifecycle(initialValue = "enktel_blue")
+        val themeId by graph.settings.theme.collectAsStateWithLifecycle(initialValue = "broadcast")
         val opacityPct by graph.settings.uiOpacityPct.collectAsStateWithLifecycle(initialValue = 92)
         val textPct by graph.settings.textScalePct.collectAsStateWithLifecycle(initialValue = 100)
         tv.enktel.app.ui.theme.ALL_PALETTES.chunked(4).forEach { row ->

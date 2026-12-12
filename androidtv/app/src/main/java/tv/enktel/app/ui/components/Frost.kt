@@ -230,7 +230,10 @@ fun LiveNowCard(
 ) {
     FrostCard(onClick = onClick, modifier = modifier) { _ ->
         Box(
-            Modifier.fillMaxSize().background(
+            // Broadcast: a plain card. The teal wash was Frost's and was the
+            // first thing on Home on a TV.
+            if (EnktelSolid) Modifier.fillMaxSize().background(EnktelSurfaceHigh)
+            else Modifier.fillMaxSize().background(
                 Brush.verticalGradient(listOf(Color(0xFF1F3038), Color(0xFF0E181D))),
             ),
         ) {

@@ -39,6 +39,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import tv.enktel.app.ui.components.modalFocusTrap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -179,12 +181,13 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
         MobileGuideScreen(graph, nav)
         return
     }
-    // Broadcast packs the grid tighter: shorter rows and a narrower channel
-    // column, so a television shows two or three more channels at once
+    // Broadcast packs the grid tighter: shorter rows, so a television shows two or three more channels at once
     // without any text getting smaller. Every other look keeps its spacing.
     val dense = tv.enktel.app.ui.theme.EnktelSolid
     val rowHeight = if (dense) 50.dp else 56.dp
-    val channelWidth = if (dense) 184.dp else 210.dp
+    // The column keeps its width: at 184 dp every "AU | Channel 7 HD" wrapped
+    // onto a second line, which cost more than the 26 dp gained.
+    val channelWidth = 210.dp
     // Channel column plus the 6 dp gap before the programmes: where the
     // timeline and the "now" line are anchored.
     val gridLead = channelWidth + 6.dp
@@ -244,7 +247,12 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
 
     LaunchedEffect(channels, dayOffset) {
         if (channels.isEmpty()) return@LaunchedEffect
-        programs = graph.epg.window(p.id, channels.map { it.epgId }.filter { it.isNotBlank() }.distinct(), dayStart, dayEnd)
+        // Off the main thread: a day of programmes for every channel is
+        // shifted and grouped after the query, and on a big line that froze
+        // the guide for a moment as it opened.
+        programs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            graph.epg.window(p.id, channels.map { it.epgId }.filter { it.isNotBlank() }.distinct(), dayStart, dayEnd)
+        }
     }
 
     val hScroll = rememberScrollState()
@@ -329,7 +337,9 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
         // programme is worth stopping on.
         if (channels.isNotEmpty()) GuideDock(
             graph = graph,
-            highlighted = highlighted,
+            // Passed as a lambda so only the dock reads it. Read here, every
+            // focus move in the grid recomposed the whole guide.
+            highlighted = { highlighted },
             opening = { playingKey -> guideDefaultHighlight(channels, programs, now, playingKey) },
             openingKey = Triple(channels, programs, now),
             playlistName = p.name,
@@ -742,6 +752,7 @@ private fun ProgramDialog(
         tv.enktel.app.data.catchup.CatchupUrls.isSupported(profile, channel) &&
         tv.enktel.app.data.catchup.CatchupUrls.isWithinWindow(channel, prog.startMs, now)
 
+    val first = tv.enktel.app.ui.components.rememberModalFocus(onDismiss)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(0.65f)),
         contentAlignment = Alignment.Center,
@@ -749,6 +760,8 @@ private fun ProgramDialog(
         Column(
             Modifier.padding(horizontal = 24.dp).widthIn(max = 480.dp).fillMaxWidth()
                 .background(EnktelSurface, RoundedCornerShape(12.dp)).padding(24.dp)
+                .modalFocusTrap()
+                .focusRequester(first)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -826,7 +839,7 @@ private fun ProgramDialog(
 @Composable
 private fun GuideDock(
     graph: AppGraph,
-    highlighted: Pair<Channel, EpgProgram>?,
+    highlighted: () -> Pair<Channel, EpgProgram>?,
     /** What to describe while nothing is highlighted, given the channel being watched. */
     opening: (playingKey: String?) -> Pair<Channel, EpgProgram>?,
     /** Whatever [opening] depends on, so its answer is recomputed only when that changes. */
@@ -841,7 +854,7 @@ private fun GuideDock(
 ) {
     val nowPlaying by graph.playback.now.collectAsStateWithLifecycle()
     val playingKey = nowPlaying?.contentId
-    val shown = highlighted ?: remember(openingKey, playingKey) { opening(playingKey) }
+    val shown = highlighted() ?: remember(openingKey, playingKey) { opening(playingKey) }
     val ch = shown?.first
     val prog = shown?.second
 

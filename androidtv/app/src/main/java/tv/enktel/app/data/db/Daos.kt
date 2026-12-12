@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.Flow
 interface ProfileDao {
     @Insert suspend fun insert(p: Profile): Long
     @Update suspend fun update(p: Profile)
+    @Query("UPDATE profiles SET lastSync = :at WHERE id = :id")
+    suspend fun markSynced(id: Long, at: Long)
     @Query("DELETE FROM profiles WHERE id = :id") suspend fun delete(id: Long)
     @Query("SELECT * FROM profiles") fun all(): Flow<List<Profile>>
     @Query("SELECT * FROM profiles WHERE id = :id") suspend fun byId(id: Long): Profile?

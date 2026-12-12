@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.tv.material3.Text
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import tv.enktel.app.AppGraph
 import tv.enktel.app.data.db.Movie
 import tv.enktel.app.data.db.Profile
@@ -145,6 +146,9 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
         combine(moviesFlow, seriesFlow, vodCatsFlow, seriesCatsFlow) { mv, sr, vc, sc ->
             DiscoverPlan.from(mv, sr, vc, sc, nowMs = System.currentTimeMillis())
         }
+            // Built off the main thread: the plan walks every film and series,
+            // and it re-runs each time the catalogue changes.
+            .flowOn(kotlinx.coroutines.Dispatchers.Default)
     }.collectAsStateWithLifecycle(initialValue = DiscoverPlan.EMPTY)
 
     var mood: String by rememberSaveable(stateSaver = MOOD_SAVER) { mutableStateOf(Mood.ALL) }
@@ -172,6 +176,9 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
     // has, newest first" is a grid, and asking a horizontal rail to be one
     // would mean thousands of titles on a single line.
     val open = openPlatform?.let { id -> filtered.platforms.firstOrNull { it.id == id } }
+    // Back steps out of a platform's catalogue to Discover, the same as the
+    // on-screen button, instead of leaving Discover altogether.
+    androidx.activity.compose.BackHandler(enabled = open != null) { openPlatform = null }
     if (open != null) {
         PlatformCatalogue(
             row = open,
