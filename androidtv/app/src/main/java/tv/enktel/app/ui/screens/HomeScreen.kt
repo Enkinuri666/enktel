@@ -324,7 +324,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
         // Live Now — Trending Channels: favourites first, otherwise the head of
         // the lineup, each with what is on and how far through it is.
         if (liveNow.isNotEmpty()) {
-            item(contentType = "sectionHeader") { HomeSectionHeader("On now", gutter) }
+            item(key = "hdr-on-now", contentType = "sectionHeader") { HomeSectionHeader("On now", gutter) }
         }
         if (liveNow.isNotEmpty()) {
             item(key = "liveNow", contentType = "liveNow") {
@@ -355,10 +355,10 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (continueWatching.isNotEmpty() || watchlist.isNotEmpty()) {
-            item(contentType = "sectionHeader") { HomeSectionHeader("Jump back in", gutter) }
+            item(key = "hdr-jump-back-in", contentType = "sectionHeader") { HomeSectionHeader("Jump back in", gutter) }
         }
         if (continueWatching.isNotEmpty()) {
-            item {
+            item(key = "rail-0", contentType = "rail") {
                 ContentRail(
                     "Continue Watching", continueWatching,
                     subtitle = "pick up where you left off",
@@ -397,7 +397,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (watchlist.isNotEmpty()) {
-            item {
+            item(key = "rail-1", contentType = "rail") {
                 ContentRail(
                     "My Watchlist", watchlist.take(15),
                     key = { it.key },
@@ -419,10 +419,10 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
         // FreshCatalogue) and empty when a refresh added nothing — both of
         // which are true statements, so it just hides.
         if (justAdded.isNotEmpty() || latestReleases.isNotEmpty()) {
-            item(contentType = "sectionHeader") { HomeSectionHeader("New & fresh", gutter) }
+            item(key = "hdr-new-fresh", contentType = "sectionHeader") { HomeSectionHeader("New & fresh", gutter) }
         }
         if (justAdded.isNotEmpty()) {
-            item {
+            item(key = "rail-2", contentType = "rail") {
                 ContentRail(
                     "⚡  Just Added", justAdded.filterNot { it.key in heroKeys },
                     subtitle = "new to your line since the last sync",
@@ -444,7 +444,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (latestReleases.isNotEmpty()) {
-            item {
+            item(key = "rail-3", contentType = "rail") {
                 ContentRail(
                     "🆕  Latest Releases", latestReleases.filterNot { it.key in heroKeys },
                     subtitle = "newest by release year",
@@ -488,10 +488,10 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             becauseYouWatched.isNotEmpty() || trending.isNotEmpty() || topPicks.isNotEmpty() ||
             newThisWeek.isNotEmpty()
         ) {
-            item(contentType = "sectionHeader") { HomeSectionHeader("Recommended for you", gutter) }
+            item(key = "hdr-recommended-for-you", contentType = "sectionHeader") { HomeSectionHeader("Recommended for you", gutter) }
         }
         if (topRated.isNotEmpty()) {
-            item {
+            item(key = "rail-4", contentType = "rail") {
                 tv.enktel.app.ui.components.ContentRailIndexed(
                     "★  Top Rated", topRated,
                     subtitle = "highest rated in your playlist",
@@ -508,7 +508,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (newSeries.isNotEmpty()) {
-            item {
+            item(key = "rail-5", contentType = "rail") {
                 ContentRail(
                     "📺  New Series", newSeries,
                     subtitle = "newest shows in your playlist",
@@ -523,7 +523,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (documentaries.isNotEmpty()) {
-            item {
+            item(key = "rail-6", contentType = "rail") {
                 ContentRail(
                     "📚  Documentaries", documentaries,
                     subtitle = "factual and long-form",
@@ -546,7 +546,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
         // recentMovies still feeds the hero. One recency rail of each distinct
         // meaning, no overlaps.
         if (becauseYouWatched.isNotEmpty()) {
-            item {
+            item(key = "rail-7", contentType = "rail") {
                 ContentRail("Because You Watched", becauseYouWatched, key = { it.key }) { m ->
                     PosterCard(m.name, m.poster, subtitle = m.genre.take(20),
                         onClick = { nav.navigate("movie/${m.key}") })
@@ -554,7 +554,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (trending.isNotEmpty()) {
-            item {
+            item(key = "rail-8", contentType = "rail") {
                 tv.enktel.app.ui.components.ContentRailIndexed(
                     "Trending on EnkTel", trending,
                     subtitle = "everyone's watching",
@@ -571,7 +571,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (topPicks.isNotEmpty()) {
-            item {
+            item(key = "rail-9", contentType = "rail") {
                 tv.enktel.app.ui.components.ContentRailIndexed(
                     "⭐  Top Picks", topPicks,
                     subtitle = "TMDB-rated highlights from your library",
@@ -588,7 +588,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (newThisWeek.isNotEmpty()) {
-            item {
+            item(key = "rail-10", contentType = "rail") {
                 ContentRail("New This Week", newThisWeek, subtitle = "flagged new by your provider", key = { it.key }) { m ->
                     PosterCard(m.name, m.poster, subtitle = "New",
                         onClick = { nav.navigate("movie/${m.key}") })
@@ -602,10 +602,10 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
         if (moodFastPaced.isNotEmpty() || moodGritty.isNotEmpty() || moodMindBending.isNotEmpty() ||
             moodLateNight.isNotEmpty() || moodFeelGood.isNotEmpty()
         ) {
-            item(contentType = "sectionHeader") { HomeSectionHeader("Browse by mood", gutter) }
+            item(key = "hdr-browse-by-mood", contentType = "sectionHeader") { HomeSectionHeader("Browse by mood", gutter) }
         }
         if (moodFastPaced.isNotEmpty()) {
-            item {
+            item(key = "rail-11", contentType = "rail") {
                 ContentRail(
                     "🔥 Fast-Paced Thrillers", moodFastPaced,
                     subtitle = "keep the adrenaline high",
@@ -618,7 +618,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (moodGritty.isNotEmpty()) {
-            item {
+            item(key = "rail-12", contentType = "rail") {
                 ContentRail(
                     "🌒 Gritty & Tension-Filled", moodGritty,
                     subtitle = "shadowy, morally grey",
@@ -631,7 +631,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (moodMindBending.isNotEmpty()) {
-            item {
+            item(key = "rail-13", contentType = "rail") {
                 ContentRail(
                     "🧠 Mind-Bending Plots", moodMindBending,
                     subtitle = "sci-fi and mystery, top-rated",
@@ -644,7 +644,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (moodLateNight.isNotEmpty()) {
-            item {
+            item(key = "rail-14", contentType = "rail") {
                 ContentRail(
                     "🌙 Late-Night Background Watch", moodLateNight,
                     accent = tv.enktel.app.ui.theme.EnktelTextDim,
@@ -658,7 +658,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (moodFeelGood.isNotEmpty()) {
-            item {
+            item(key = "rail-15", contentType = "rail") {
                 ContentRail(
                     "☀️ Feel-Good & Warm-Fuzzy", moodFeelGood,
                     subtitle = "wholesome vibes",
@@ -673,10 +673,10 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
         if (recentRecordings.isNotEmpty() || favChannels.isNotEmpty() ||
             favMovies.isNotEmpty() || allChannels.isNotEmpty()
         ) {
-            item(contentType = "sectionHeader") { HomeSectionHeader("Your library", gutter) }
+            item(key = "hdr-your-library", contentType = "sectionHeader") { HomeSectionHeader("Your library", gutter) }
         }
         if (recentRecordings.isNotEmpty()) {
-            item {
+            item(key = "rail-16", contentType = "rail") {
                 ContentRail(
                     "Recent Recordings", recentRecordings,
                     subtitle = "saved to your library",
@@ -693,7 +693,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (favChannels.isNotEmpty()) {
-            item {
+            item(key = "rail-17", contentType = "rail") {
                 ContentRail("Favorite Channels", favChannels, key = { it.key }) { ch ->
                     PosterCard(
                         title = ch.name,
@@ -706,7 +706,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         if (favMovies.isNotEmpty()) {
-            item {
+            item(key = "rail-18", contentType = "rail") {
                 ContentRail("Favorite Movies", favMovies, key = { it.key }) { m ->
                     PosterCard(
                         title = m.name,
@@ -716,7 +716,7 @@ fun HomeScreen(graph: AppGraph, nav: NavHostController) {
                 }
             }
         }
-        item {
+        item(key = "rail-19", contentType = "rail") {
             ContentRail("All Channels", allChannels, key = { it.key }) { ch ->
                 PosterCard(
                     title = ch.name,
@@ -910,12 +910,9 @@ private fun HeroBanner(
                     style = tv.enktel.app.ui.theme.EnktelType.overline,
                     color = tv.enktel.app.ui.theme.EnktelBlue,
                 )
-                if (index < 3) {
-                    tv.enktel.app.ui.components.Badge(
-                        "#${index + 1} TOP 10",
-                        color = tv.enktel.app.ui.theme.EnktelLive,
-                    )
-                }
+                // No "#1 TOP 10" here: it was the slide's place in this
+                // carousel, not a chart, and it was drawn in the red kept for
+                // LIVE.
             }
             Spacer(Modifier.height(6.dp))
             Text(

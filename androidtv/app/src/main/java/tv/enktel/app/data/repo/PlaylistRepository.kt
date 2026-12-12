@@ -59,8 +59,9 @@ class PlaylistRepository(
             val candidate = Profile(name = name, kind = "xtream", server = resolved, username = username, password = password)
             val info = xtream.login(candidate)
             val user = info.get("user_info")
-            val auth = user.int("auth") ?: 0
-            check(auth == 1) { "Panel rejected the credentials" }
+            // Panels send "auth": 1, "1" or true. int() reads true as null, so
+            // the boolean form was refused as bad credentials.
+            check(user.bool("auth")) { "Panel rejected the credentials" }
             val expires = user.long("exp_date")?.times(1000) ?: 0
             val maxConn = user.int("max_connections") ?: 0
             val saved = candidate.copy(expiresAt = expires, maxConnections = maxConn)
@@ -263,7 +264,13 @@ class PlaylistRepository(
         dao.delete(id)
     }
 
-    suspend fun markSynced(p: Profile) = dao.update(p.copy(lastSync = System.currentTimeMillis()))
+    /**
+     * Stamps the sync time on the stored row. It used to write back the whole
+     * Profile the caller held from before the sync, which undid what the sync
+     * itself had saved on the row (the guide address an M3U header names), so
+     * the guide stopped updating after the first sync.
+     */
+    suspend fun markSynced(p: Profile) = dao.markSynced(p.id, System.currentTimeMillis())
 
     /**
      * Set the User-Agent this provider is served with. Blank clears it.
@@ -306,7 +313,7 @@ class PlaylistRepository(
         for (url in listOf(normalized, alternate)) {
             val ok = runCatching {
                 val probe = Profile(name = "probe", kind = "xtream", server = url, username = user, password = pass)
-                xtream.login(probe).get("user_info").int("auth") == 1
+                xtream.login(probe).get("user_info").bool("auth")
             }.getOrDefault(false)
             if (ok) return url
         }

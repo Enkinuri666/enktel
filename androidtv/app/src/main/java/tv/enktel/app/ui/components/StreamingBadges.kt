@@ -84,9 +84,12 @@ object StreamingBadges {
     fun detect(text: String): StreamingPlatform? {
         val lower = text.lowercase()
         // Longest-match-first so "disney+" wins over "disney".
-        return PLATFORMS.sortedByDescending { it.first.length }
-            .firstOrNull { lower.contains(it.first) }?.second
+        return BY_LENGTH.firstOrNull { lower.contains(it.first) }?.second
     }
+
+    // Sorted once. detect() runs per title on Discover and per poster card,
+    // and it used to sort the whole brand list on every call.
+    private val BY_LENGTH by lazy { PLATFORMS.sortedByDescending { it.first.length } }
 }
 
 /** Pill badge rendering the given platform. */
@@ -107,5 +110,6 @@ fun PlatformBadge(platform: StreamingPlatform, modifier: Modifier = Modifier) {
 /** Convenience: renders a badge if [text] contains a recognised platform; nothing otherwise. */
 @Composable
 fun PlatformBadgeFor(text: String, modifier: Modifier = Modifier) {
-    StreamingBadges.detect(text)?.let { PlatformBadge(it, modifier) }
+    val platform = androidx.compose.runtime.remember(text) { StreamingBadges.detect(text) }
+    platform?.let { PlatformBadge(it, modifier) }
 }

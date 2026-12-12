@@ -247,7 +247,12 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
 
     LaunchedEffect(channels, dayOffset) {
         if (channels.isEmpty()) return@LaunchedEffect
-        programs = graph.epg.window(p.id, channels.map { it.epgId }.filter { it.isNotBlank() }.distinct(), dayStart, dayEnd)
+        // Off the main thread: a day of programmes for every channel is
+        // shifted and grouped after the query, and on a big line that froze
+        // the guide for a moment as it opened.
+        programs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            graph.epg.window(p.id, channels.map { it.epgId }.filter { it.isNotBlank() }.distinct(), dayStart, dayEnd)
+        }
     }
 
     val hScroll = rememberScrollState()
@@ -332,7 +337,9 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
         // programme is worth stopping on.
         if (channels.isNotEmpty()) GuideDock(
             graph = graph,
-            highlighted = highlighted,
+            // Passed as a lambda so only the dock reads it. Read here, every
+            // focus move in the grid recomposed the whole guide.
+            highlighted = { highlighted },
             opening = { playingKey -> guideDefaultHighlight(channels, programs, now, playingKey) },
             openingKey = Triple(channels, programs, now),
             playlistName = p.name,
@@ -832,7 +839,7 @@ private fun ProgramDialog(
 @Composable
 private fun GuideDock(
     graph: AppGraph,
-    highlighted: Pair<Channel, EpgProgram>?,
+    highlighted: () -> Pair<Channel, EpgProgram>?,
     /** What to describe while nothing is highlighted, given the channel being watched. */
     opening: (playingKey: String?) -> Pair<Channel, EpgProgram>?,
     /** Whatever [opening] depends on, so its answer is recomputed only when that changes. */
@@ -847,7 +854,7 @@ private fun GuideDock(
 ) {
     val nowPlaying by graph.playback.now.collectAsStateWithLifecycle()
     val playingKey = nowPlaying?.contentId
-    val shown = highlighted ?: remember(openingKey, playingKey) { opening(playingKey) }
+    val shown = highlighted() ?: remember(openingKey, playingKey) { opening(playingKey) }
     val ch = shown?.first
     val prog = shown?.second
 
