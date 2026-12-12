@@ -7,6 +7,7 @@ import tv.enktel.app.data.m3u.ImportMigration
 import tv.enktel.app.data.m3u.ImportedPlaylist
 import tv.enktel.app.data.m3u.PlaylistFiles
 import tv.enktel.app.data.db.ProfileDao
+import tv.enktel.app.data.bool
 import tv.enktel.app.data.get
 import tv.enktel.app.data.int
 import tv.enktel.app.data.long
