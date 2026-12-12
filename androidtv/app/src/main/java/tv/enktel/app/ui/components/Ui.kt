@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -718,13 +719,14 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val first = rememberModalFocus(onDismiss)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(0.65f)).tapClick(onDismiss),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
             onClick = {},
-            modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 420.dp).fillMaxWidth(),
+            modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 420.dp).fillMaxWidth().modalFocusTrap(),
             shape = ClickableSurfaceDefaults.shape(EnktelRadius.shapeXl),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = EnktelSurface,
@@ -753,7 +755,12 @@ fun ConfirmDialog(
                 Spacer(Modifier.height(22.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FocusButton(confirmLabel, kind = ButtonKind.Primary, onClick = onConfirm)
-                    FocusButton("Cancel", kind = ButtonKind.Ghost, onClick = onDismiss)
+                    // Focus starts on Cancel: a confirmation is often a delete,
+                    // and a second OK press should not be the thing that does it.
+                    FocusButton(
+                        "Cancel", kind = ButtonKind.Ghost, onClick = onDismiss,
+                        modifier = Modifier.focusRequester(first),
+                    )
                 }
             }
         }
@@ -939,6 +946,7 @@ fun PinDialog(
     onDismiss: () -> Unit,
 ) {
     var pin by remember { mutableStateOf("") }
+    val first = rememberModalFocus(onDismiss)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)),
         contentAlignment = Alignment.Center,
@@ -948,6 +956,7 @@ fun PinDialog(
                 .padding(horizontal = 24.dp)
                 .widthIn(max = 340.dp)
                 .fillMaxWidth()
+                .modalFocusTrap()
                 .background(EnktelSurface, EnktelRadius.shapeXl)
                 .border(1.dp, EnktelBorder, EnktelRadius.shapeXl)
                 .padding(24.dp),
@@ -956,6 +965,7 @@ fun PinDialog(
             Text(title, color = EnktelText, style = EnktelType.title)
             TvTextField(
                 pin, { pin = it.filter(Char::isDigit).take(8) }, "PIN",
+                modifier = Modifier.focusRequester(first),
                 password = true,
                 leadingIcon = androidx.compose.material.icons.Icons.Rounded.Lock,
             )

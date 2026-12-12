@@ -276,6 +276,22 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
     val toaster = tv.enktel.app.ui.components.LocalToaster.current
     val pinHash by graph.settings.parentalPinHash.collectAsStateWithLifecycle(initialValue = "")
     val lockedCats by graph.settings.lockedCategories.collectAsStateWithLifecycle(initialValue = emptySet())
+    val hiddenChannels by graph.settings.hiddenChannels.collectAsStateWithLifecycle(initialValue = emptySet())
+
+    /**
+     * Whether [ch] sits in a PIN-locked category that has not been unlocked
+     * this session. The channel list always asked; channel up/down, number
+     * entry and voice did not, so a child holding CH+ walked straight into a
+     * locked category.
+     */
+    fun isLockedChannel(ch: Channel): Boolean =
+        pinHash.isNotBlank() && !UnlockSession.unlocked && "live:${ch.categoryId}" in lockedCats
+
+    // The one pending "start the stream after the panel lets go" job. Holding
+    // CH+ on a one-connection line used to queue a start per press, so every
+    // channel passed on the way opened a session of its own and the panel
+    // refused or kicked the line. Only the last channel asked for opens now.
+    val pendingStart = remember { java.util.concurrent.atomic.AtomicReference<kotlinx.coroutines.Job?>(null) }
 
     val anyOverlay = showChannels || showQuickMenu || trackMenu.isNotEmpty() || pinPrompt
 
@@ -354,11 +370,14 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
             // and give the panel a moment to notice before asking again. See
             // PlayerEngine.releaseStreamAndConnections.
             engine.releaseStreamAndConnections()
-            scope.launch {
-                kotlinx.coroutines.delay(tv.enktel.app.player.ZapPlan.RELEASE_GRACE_MS)
-                startStream()
-            }
+            pendingStart.getAndSet(
+                scope.launch {
+                    kotlinx.coroutines.delay(tv.enktel.app.player.ZapPlan.RELEASE_GRACE_MS)
+                    startStream()
+                }
+            )?.cancel()
         } else {
+            pendingStart.getAndSet(null)?.cancel()
             startStream()
         }
         scope.launch {
@@ -393,7 +412,12 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
     }
 
     fun zap(delta: Int) {
-        val list = channels
+        // Hidden channels and locked categories are stepped over, the same
+        // as the channel list leaves them out. The current channel stays in
+        // so its position is known.
+        val list = channels.filter {
+            it.key == current?.key || (it.key !in hiddenChannels && !isLockedChannel(it))
+        }
         if (list.isEmpty()) return
         // Which way the viewer is travelling. Somebody who has just pressed
         // channel-up is far likelier to press it again than to reverse, so the
@@ -552,7 +576,14 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
         val num = numberBuffer.toIntOrNull()
         numberBuffer = ""
         if (num != null) {
-            graph.content.channelByNum(p.id, num)?.let { tune(it) }
+            graph.content.channelByNum(p.id, num)?.let { ch ->
+                if (isLockedChannel(ch)) {
+                    pendingCategory = ch.categoryId
+                    pinPrompt = true
+                } else {
+                    tune(ch)
+                }
+            }
         }
     }
 
@@ -575,6 +606,12 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
     val backAction by graph.settings.backAction.collectAsStateWithLifecycle(initialValue = "exit")
     BackHandler {
         when {
+            // The PIN box sits on top of everything, so Back closes it first.
+            // It used to close the channel list underneath and leave the PIN
+            // box on screen, then leave the player with it still showing.
+            pinPrompt -> { pinPrompt = false; pendingCategory = null }
+            // Locked against pocket presses: Back only shows how to unlock.
+            locked -> showUnlock = true
             trackMenu.isNotEmpty() -> trackMenu = ""
             showQuickMenu -> showQuickMenu = false
             showChannels -> showChannels = false
@@ -1794,7 +1831,9 @@ private fun QuickMenu(
                 ),
             )
             add(QuickAction(Icons.Rounded.Insights, "Stats", onStats, active = showStats))
-            add(QuickAction(Icons.Rounded.Lock, "Lock", onLock))
+            // A touch-screen guard. A remote cannot tap the unlock button, so
+            // on a TV the lock left no way back except the Home key.
+            if (tv.enktel.app.BuildConfig.FLAVOR == "mobile") add(QuickAction(Icons.Rounded.Lock, "Lock", onLock))
             // There was no way out of the player to Settings at all — not from
             // the strip, not from the drawer. On a Firestick, where Back exits
             // playback, that made every player-adjacent setting unreachable

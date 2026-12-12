@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -242,12 +243,13 @@ fun LiveInfoOverlay(
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("▼ Menu", color = EnktelTextFaint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                // The menu opens with Right (or MENU); Down changes channel.
+                Text("▶ Menu", color = EnktelTextFaint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(4.dp))
                 onWatchFromStart?.let { ActionPill("WATCH FROM START", highlighted = true, onClick = it) }
                 onMultiView?.let { ActionPill("MULTI-VIEW", onClick = it) }
                 onAudioSubtitles?.let { ActionPill("AUDIO / SUBTITLES", onClick = it) }
-                onEpg?.let { ActionPill("EPG", onClick = it) }
+                onEpg?.let { ActionPill("TV GUIDE", onClick = it) }
             }
         }
     }
@@ -277,6 +279,10 @@ private fun codecLabel(codec: String): String? {
 private fun ActionPill(text: String, highlighted: Boolean = false, onClick: () -> Unit) {
     androidx.tv.material3.Surface(
         onClick = onClick,
+        // Labels, not buttons: the player's key handler owns every arrow
+        // press, so the D-pad could never reach these. Kept out of the focus
+        // search so they don't pretend otherwise.
+        modifier = Modifier.focusProperties { canFocus = false },
         shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
             containerColor = if (highlighted) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.10f),

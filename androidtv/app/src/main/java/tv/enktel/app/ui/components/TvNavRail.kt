@@ -263,6 +263,8 @@ fun TvNavShell(
     nowPlayingLabel: String? = null,
     onNowPlaying: () -> Unit = {},
     items: List<TvNavItem> = FULL_ITEMS,
+    /** Changes for every new screen, even one on the same route pattern. */
+    focusKey: Any? = currentRoute,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -311,7 +313,7 @@ fun TvNavShell(
         // resetting to the top-left every time.
         val contentFocus = remember { FocusRequester() }
         SideEffect { contentFocusRef.value = contentFocus }
-        LaunchedEffect(currentRoute) {
+        LaunchedEffect(currentRoute, focusKey) {
             // One frame was a bet, and on a Fire TV Stick it lost.
             //
             // A fresh destination — posters, rails, artwork — does not finish

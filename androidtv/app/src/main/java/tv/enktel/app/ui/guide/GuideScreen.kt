@@ -39,6 +39,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import tv.enktel.app.ui.components.modalFocusTrap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -743,6 +745,7 @@ private fun ProgramDialog(
         tv.enktel.app.data.catchup.CatchupUrls.isSupported(profile, channel) &&
         tv.enktel.app.data.catchup.CatchupUrls.isWithinWindow(channel, prog.startMs, now)
 
+    val first = tv.enktel.app.ui.components.rememberModalFocus(onDismiss)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(0.65f)),
         contentAlignment = Alignment.Center,
@@ -750,6 +753,8 @@ private fun ProgramDialog(
         Column(
             Modifier.padding(horizontal = 24.dp).widthIn(max = 480.dp).fillMaxWidth()
                 .background(EnktelSurface, RoundedCornerShape(12.dp)).padding(24.dp)
+                .modalFocusTrap()
+                .focusRequester(first)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
