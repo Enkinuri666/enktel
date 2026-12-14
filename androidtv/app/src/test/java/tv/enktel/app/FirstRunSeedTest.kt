@@ -39,6 +39,7 @@ class FirstRunSeedTest {
     private class FakeProfileDao(private val existing: Profile?) : ProfileDao {
         override suspend fun insert(p: Profile): Long = 1L
         override suspend fun update(p: Profile) = Unit
+        override suspend fun markSynced(id: Long, at: Long) = Unit
         override suspend fun delete(id: Long) = Unit
         override fun all(): Flow<List<Profile>> = flowOf(listOfNotNull(existing))
         override suspend fun byId(id: Long): Profile? = existing

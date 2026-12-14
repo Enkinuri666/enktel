@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.Flow
 interface ProfileDao {
     @Insert suspend fun insert(p: Profile): Long
     @Update suspend fun update(p: Profile)
+    @Query("UPDATE profiles SET lastSync = :at WHERE id = :id")
+    suspend fun markSynced(id: Long, at: Long)
     @Query("DELETE FROM profiles WHERE id = :id") suspend fun delete(id: Long)
     @Query("SELECT * FROM profiles") fun all(): Flow<List<Profile>>
     @Query("SELECT * FROM profiles WHERE id = :id") suspend fun byId(id: Long): Profile?
@@ -107,6 +109,22 @@ interface ContentDao {
      * resolved one has no date to fetch; retrying those is the staleness
      * window's job, not this clause's.
      */
+    /**
+     * Send every row back through enrichment, whatever its stale window.
+     *
+     * For the one case staleness cannot cover: the matcher changed, so a
+     * title enriched yesterday is as wrong as one never enriched at all.
+     * Clearing the stamp rather than the metadata means a row keeps the
+     * artwork and plot it already has while it waits its turn, so nothing
+     * blanks out in the interim.
+     */
+    @Query("UPDATE movies SET enrichedAt = 0")
+    suspend fun resetMovieEnrichment()
+
+    /** See [resetMovieEnrichment]. */
+    @Query("UPDATE series SET enrichedAt = 0")
+    suspend fun resetSeriesEnrichment()
+
     @Query("SELECT * FROM movies WHERE profileId = :profileId AND (enrichedAt = 0 OR enrichedAt < :staleBefore OR (tmdbId != 0 AND releaseDate = '')) ORDER BY addedAt DESC LIMIT :n")
     suspend fun moviesNeedingEnrichment(profileId: Long, staleBefore: Long, n: Int): List<Movie>
 

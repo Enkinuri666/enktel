@@ -1,6 +1,7 @@
 package tv.enktel.app.data.metadata
 
 import android.content.Context
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -64,6 +65,18 @@ class MetadataEnrichmentWorker(
         val omdb = OmdbClient(graph.http)
         val dao = graph.db.contentDao()
         val xtream = graph.xtream
+        // One-off, before any batch is picked: a library enriched under the
+        // old matcher is full of provider titles that will never be looked at
+        // again inside the stale window, so the correction that shipped with
+        // it would only ever reach newly added films. Clearing the stamps
+        // walks the whole catalogue past the new matcher exactly once.
+        if (graph.settings.titlePassNow() < TITLE_PASS_VERSION) {
+            dao.resetMovieEnrichment()
+            dao.resetSeriesEnrichment()
+            graph.settings.setTitlePass(TITLE_PASS_VERSION)
+            Log.d(TAG, "title pass $TITLE_PASS_VERSION: re-enriching the whole catalogue")
+        }
+
         val staleBefore = System.currentTimeMillis() - MAX_AGE_MS
         var enriched = 0
         var renamed = 0
@@ -367,6 +380,16 @@ class MetadataEnrichmentWorker(
         // Re-enrich anything older than 60 days so long-lived catalogues
         // still absorb TMDB updates (release date corrections, new keywords).
         private const val MAX_AGE_MS = 60L * 24 * 3600 * 1000
+
+        /**
+         * Bump this whenever the title matcher changes in a way that should
+         * re-examine titles already enriched.
+         *
+         * 1 — the scored candidate ladder that replaced "search once, take
+         * the first result", which is what makes `The300[FR]` resolve to
+         * *300* and keeps `Taken` from becoming *Taken 2*.
+         */
+        private const val TITLE_PASS_VERSION = 1
         private const val RATE_LIMIT_DELAY_MS = 300L
 
         /**

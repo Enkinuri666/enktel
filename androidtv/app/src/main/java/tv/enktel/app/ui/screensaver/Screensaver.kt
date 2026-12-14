@@ -50,7 +50,10 @@ import tv.enktel.app.data.TimeFormat
 
 /** Broadcasts "user just did something" to the ambient screensaver watcher. */
 class IdleTicker {
-    var lastActionMs by mutableLongStateOf(System.currentTimeMillis())
+    // A plain field, not Compose state. As state, every key press (twenty a
+    // second while a D-pad direction is held) recomposed the wrapper around
+    // the whole app and restarted the idle timer's coroutine.
+    @Volatile var lastActionMs: Long = System.currentTimeMillis()
     fun poke() { lastActionMs = System.currentTimeMillis() }
 }
 val LocalIdleTicker = compositionLocalOf { IdleTicker() }
@@ -66,15 +69,24 @@ fun ScreensaverHost(graph: AppGraph, isPlaying: () -> Boolean, content: @Composa
     val idleMin by graph.settings.screensaverMin.collectAsStateWithLifecycle(initialValue = 5)
     var visible by remember { mutableStateOf(false) }
 
-    LaunchedEffect(ticker.lastActionMs, idleMin, isPlaying()) {
-        visible = false
-        if (idleMin <= 0) return@LaunchedEffect
+    LaunchedEffect(idleMin) {
+        if (idleMin <= 0) { visible = false; return@LaunchedEffect }
         while (true) {
             val remaining = idleMin * 60_000L - (System.currentTimeMillis() - ticker.lastActionMs)
-            if (remaining <= 0) { if (!isPlaying()) visible = true; return@LaunchedEffect }
-            delay(remaining + 200)
+            if (remaining > 0) {
+                delay(remaining + 200)
+            } else {
+                // Idle long enough. Playback holds it off; checked again
+                // each second so it appears once the film is paused or over.
+                if (!visible && !isPlaying()) visible = true
+                delay(1_000)
+            }
         }
     }
+    // The key that wakes the screen is spent on waking it. It used to carry
+    // on to the screen underneath, so OK opened whatever poster was focused
+    // and Back left the screen (or the app, on Home).
+    val swallowKeyUp = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
     CompositionLocalProvider(LocalIdleTicker provides ticker) {
         Box(
@@ -82,7 +94,16 @@ fun ScreensaverHost(graph: AppGraph, isPlaying: () -> Boolean, content: @Composa
                 .fillMaxSize()
                 .pointerInput(Unit) { detectTapGestures { ticker.poke() } }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown) ticker.poke()
+                    if (ev.type == KeyEventType.KeyDown) {
+                        ticker.poke()
+                        if (visible) {
+                            visible = false
+                            swallowKeyUp.set(true)
+                            return@onPreviewKeyEvent true
+                        }
+                    } else if (ev.type == KeyEventType.KeyUp && swallowKeyUp.getAndSet(false)) {
+                        return@onPreviewKeyEvent true
+                    }
                     false
                 },
         ) {

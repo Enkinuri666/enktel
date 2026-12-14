@@ -1081,22 +1081,24 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
                     status = if (newTmdb.isBlank()) "TMDB enrichment disabled" else "TMDB key saved — enrichment will run after next sync"
                 }
             })
-            if (tmdbKey.isNotBlank()) {
-                FocusButton("Run now", onClick = {
-                    scope.launch {
-                        val pid = graph.settings.activeProfileIdNow()
-                        if (pid > 0) {
-                            tv.enktel.app.data.metadata.MetadataEnrichmentWorker.enqueueFor(
-                                ctx, pid, graph.settings.enrichWifiOnlyNow(),
-                            )
-                            status = "Metadata enrichment queued"
-                        }
+            // Not gated on a key any more: enrichment falls back to our own
+            // keyed proxy, so it works on a fresh install with nothing
+            // configured, and hiding the button meant most viewers had no way
+            // to start a pass without re-syncing their whole line.
+            FocusButton("Run now", onClick = {
+                scope.launch {
+                    val pid = graph.settings.activeProfileIdNow()
+                    if (pid > 0) {
+                        tv.enktel.app.data.metadata.MetadataEnrichmentWorker.enqueueFor(
+                            ctx, pid, graph.settings.enrichWifiOnlyNow(),
+                        )
+                        status = "Metadata enrichment queued"
                     }
-                })
-            }
+                }
+            })
         }
         Text(
-            "Free TMDB account → developer.themoviedb.org → API → request access → paste your v3 key or v4 read-only token here. Blank disables enrichment (the themed home rails still work off titles/genres alone).",
+            "Optional. Enrichment runs without a key through EnkTel's own TMDB access; your own key sends the lookups straight to TMDB instead. Free account → developer.themoviedb.org → API → request access → paste your v3 key or v4 read-only token.",
             color = EnktelTextDim, fontSize = 13.sp,
         )
         val enrichWifi by graph.settings.enrichWifiOnly.collectAsStateWithLifecycle(

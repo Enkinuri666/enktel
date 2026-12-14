@@ -481,6 +481,8 @@ private fun MoreSheet(nav: NavHostController, onDismiss: () -> Unit) {
     // screen. Same 600 dp "not a phone" threshold the nav rail uses.
     val wide = !tv.enktel.app.ui.components.rememberScreenShape().narrow
     val columns = if (wide) 3 else 2
+    // Back closes the sheet, not the screen underneath it.
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
     Box(
         Modifier
             .fillMaxSize()

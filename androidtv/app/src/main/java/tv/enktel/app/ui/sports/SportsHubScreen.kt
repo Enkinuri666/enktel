@@ -38,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1341,15 +1342,6 @@ internal fun SportsSpotlight(
 ) {
     val accent = if (live) EnktelLive else EnktelBlue
     var focused by remember { mutableStateOf(false) }
-    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "spotlightPulse")
-        .animateFloat(
-            initialValue = 1f, targetValue = 0.35f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable<Float>(
-                androidx.compose.animation.core.tween(900),
-                androidx.compose.animation.core.RepeatMode.Reverse,
-            ),
-            label = "spotlightPulseAlpha",
-        )
     val inMs = ev.startMs - now
     val eta = when {
         inMs < 60 * 60_000L -> "in ${(inMs / 60_000L).coerceAtLeast(0)}m"
@@ -1390,10 +1382,7 @@ internal fun SportsSpotlight(
                     if (live) {
                         // Pulsing LIVE marker + match minute.
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Box(
-                                Modifier.size(9.dp).clip(RoundedCornerShape(percent = 50))
-                                    .background(EnktelLive.copy(alpha = pulse)),
-                            )
+                            LiveDot(EnktelLive, pulsing = true, size = 9.dp)
                             Text("LIVE", color = EnktelLive, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                             if (score?.minute?.isNotBlank() == true) {
                                 Text(score.minute, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -1808,18 +1797,6 @@ internal fun LiveScoreChip(
         else -> EnktelTextDim
     }
 
-    // Slow breathing pulse on the live dot. Only for in-play: a blinking dot
-    // on a finished match is a lie.
-    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "livePulse")
-        .animateFloat(
-            initialValue = 1f,
-            targetValue = 0.35f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable<Float>(
-                androidx.compose.animation.core.tween(900),
-                androidx.compose.animation.core.RepeatMode.Reverse,
-            ),
-            label = "livePulseAlpha",
-        )
 
     // Goal flash: when an in-play score changes between auto-refreshes, the
     // card pulses so a goal catches the eye instead of quietly ticking over.
@@ -1900,12 +1877,9 @@ internal fun LiveScoreChip(
         Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(accent.copy(alpha = if (score.inPlay) pulse else 1f)),
-        )
+        // Slow breathing pulse, only for in-play: a blinking dot on a
+        // finished match is a lie.
+        LiveDot(accent, pulsing = score.inPlay, size = 8.dp)
         Spacer(Modifier.width(8.dp))
         TeamCrest(score.homeBadge)
         Text(
@@ -2411,4 +2385,31 @@ private fun MultiGridTile(label: String, onClick: () -> Unit, quad: Boolean = tr
             Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1)
         }
     }
+}
+
+
+/**
+ * The live marker dot. The pulse is read in the draw phase, so it repaints the
+ * dot without recomposing the card around it, and the animation only exists
+ * while the dot is actually pulsing. It used to recompose every in-play card
+ * sixty times a second and kept the frame clock running for finished matches.
+ */
+@Composable
+private fun LiveDot(color: Color, pulsing: Boolean, size: androidx.compose.ui.unit.Dp) {
+    val base = Modifier.size(size).clip(RoundedCornerShape(percent = 50))
+    if (!pulsing) {
+        Box(base.background(color))
+        return
+    }
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "livePulse")
+        .animateFloat(
+            initialValue = 1f,
+            targetValue = 0.35f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable<Float>(
+                androidx.compose.animation.core.tween(900),
+                androidx.compose.animation.core.RepeatMode.Reverse,
+            ),
+            label = "livePulseAlpha",
+        )
+    Box(base.drawBehind { drawRect(color.copy(alpha = pulse.value)) })
 }

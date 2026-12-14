@@ -95,6 +95,9 @@ fun OnboardingScreen(graph: AppGraph, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val t = LocalStrings.current
 
+    // On the typed form, Back returns to the phone code it came from rather
+    // than closing the app on a first run.
+    androidx.activity.compose.BackHandler(enabled = qrFirst && !usePhone) { usePhone = true }
     if (usePhone) {
         PhoneSignInScreen(graph, onDone = onDone, onUseRemote = { usePhone = false })
         return

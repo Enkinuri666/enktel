@@ -369,7 +369,8 @@ class PlayerEngine(
             runCatching { player.currentPosition }.getOrDefault(0L),
         )
         val delayMs = (1000L shl minOf(liveReconnects - 1, 4)).coerceAtMost(16_000L)
-        playerHandler.postDelayed({
+        pendingReconnect?.let { playerHandler.removeCallbacks(it) }
+        val reconnect = Runnable {
             try {
                 // Live re-joins at the edge. A film does not: the default
                 // position of a file is zero, and seeking there is how a
@@ -382,7 +383,19 @@ class PlayerEngine(
                 player.prepare()
                 player.play()
             } catch (_: Throwable) { /* player torn down mid-wait */ }
-        }, delayMs)
+        }
+        pendingReconnect = reconnect
+        playerHandler.postDelayed(reconnect, delayMs)
+    }
+
+    // The one scheduled reconnect, kept so a new title can cancel it. Left
+    // alone, a reconnect queued for a film that stalled at 40:00 fired on the
+    // next episode opened inside the wait and jumped it to 40:00.
+    private var pendingReconnect: Runnable? = null
+
+    private fun cancelPendingReconnect() {
+        pendingReconnect?.let { playerHandler.removeCallbacks(it) }
+        pendingReconnect = null
     }
 
     /**
@@ -1511,6 +1524,7 @@ class PlayerEngine(
     }
 
     private fun playInternal(candidate: Candidate, live: Boolean, startPositionMs: Long = 0, externalSubUrl: String = "") {
+        cancelPendingReconnect()
         val url = candidate.url
         lastUrl = url
         vlcFallbackUrl.value = null
@@ -1933,6 +1947,7 @@ class PlayerEngine(
     }
 
     fun releaseStreamAndConnections() {
+        cancelPendingReconnect()
         runCatching {
             player.stop()
             player.clearMediaItems()

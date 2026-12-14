@@ -245,7 +245,9 @@ fun VodPlayerScreen(
         // short of scrubbing back by hand.
         resumedFromMs = if (!isLive && resume > 60_000) resume else 0L
         // If the user has set an intro-skip length, honour it on the first play (not on resumes).
-        val start = if (!isLive && resume <= 0 && skipIntroSec > 0) skipIntroSec * 1000L else resume
+        // Episodes only: a film has no title sequence to skip, and starting
+        // one N seconds in cut off its opening.
+        val start = if (!isLive && episodeId != 0L && resume <= 0 && skipIntroSec > 0) skipIntroSec * 1000L else resume
         // Force MP4 extractor for VOD only when the user opted in via
         // Settings → Playback → Force MP4 fallback (VOD). Live streams
         // always let ExoPlayer sniff so HLS/TS auto-detect keeps working.
@@ -714,7 +716,10 @@ fun VodPlayerScreen(
                         else -> false
                     }
                 }
-                if (showControls) return@onPreviewKeyEvent false
+                // Moving between the buttons counts as using them, so the
+                // controls stay up instead of vanishing mid-move and turning the
+                // next Left/Right into a seek.
+                if (showControls) { controlsTick++; return@onPreviewKeyEvent false }
                 when (ev.key.nativeKeyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
                     AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN -> { poke(); true }
@@ -882,8 +887,13 @@ fun VodPlayerScreen(
         // Shown briefly after an auto-resume. Says what happened and offers the
         // one action the user might want instead.
         var resumeChipDismissed by remember(progressKey) { mutableStateOf(false) }
-        val showResumeChip = resumedFromMs > 0 && !resumeChipDismissed &&
-            positionMs < resumedFromMs + 20_000
+        // derivedStateOf so the position tick (once a second) recomposes the
+        // player only when the answer flips, not on every tick.
+        val showResumeChip by remember(progressKey) {
+            androidx.compose.runtime.derivedStateOf {
+                resumedFromMs > 0 && !resumeChipDismissed && positionMs < resumedFromMs + 20_000
+            }
+        }
         LaunchedEffect(resumedFromMs) {
             if (resumedFromMs > 0) { delay(12_000); resumeChipDismissed = true }
         }
@@ -931,8 +941,12 @@ fun VodPlayerScreen(
         // (or by saying "skip intro"). Dismissed once tapped, once the
         // player crosses the 90 s mark, or when it's a live stream.
         var skipIntroDismissed by remember(progressKey) { androidx.compose.runtime.mutableStateOf(false) }
-        val showSkipIntro = !isLive && !skipIntroDismissed && canSeek &&
-            positionMs in 5_000L..90_000L && durationMs > 180_000L
+        val showSkipIntro by remember(progressKey, isLive, canSeek) {
+            androidx.compose.runtime.derivedStateOf {
+                !isLive && !skipIntroDismissed && canSeek &&
+                    positionMs in 5_000L..90_000L && durationMs > 180_000L
+            }
+        }
         if (showSkipIntro) {
             Row(
                 Modifier

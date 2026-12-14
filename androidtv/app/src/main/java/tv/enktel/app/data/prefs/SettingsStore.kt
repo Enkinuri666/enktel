@@ -313,6 +313,18 @@ class SettingsStore(private val context: Context) {
     // the restriction would only ever get in the way.
     private val DOWNLOADS_WIFI_ONLY = booleanPreferencesKey("downloads_wifi_only")
     private val ENRICH_WIFI_ONLY = booleanPreferencesKey("enrich_wifi_only")
+
+    /**
+     * Which generation of the title-correction pass this library has had.
+     *
+     * Enrichment skips anything touched in the last 60 days, which is right
+     * for absorbing TMDB edits but wrong the one time the matcher itself
+     * changes: a library enriched last week would keep its provider titles
+     * until the stale window expired. Bumping this constant resets
+     * `enrichedAt` once so the whole catalogue walks past the new matcher,
+     * and then normal staleness resumes.
+     */
+    private val TITLE_PASS = intPreferencesKey("title_pass_version")
     private val LIVE_ASPECT_MODE = stringPreferencesKey("live_aspect_mode")
     private val VOD_ASPECT_MODE = stringPreferencesKey("vod_aspect_mode")
 
@@ -653,6 +665,9 @@ class SettingsStore(private val context: Context) {
     }
     suspend fun setEnrichWifiOnly(v: Boolean) = context.dataStore.edit { it[ENRICH_WIFI_ONLY] = v }
     suspend fun enrichWifiOnlyNow(): Boolean = enrichWifiOnly.first()
+
+    suspend fun titlePassNow(): Int = context.dataStore.data.map { it[TITLE_PASS] ?: 0 }.first()
+    suspend fun setTitlePass(v: Int) = context.dataStore.edit { it[TITLE_PASS] = v }
 
     // The video Fit/Stretch/Zoom choice, remembered so it does not reset to Fit
     // every time a channel or title opens. Kept per-surface: SD live channels

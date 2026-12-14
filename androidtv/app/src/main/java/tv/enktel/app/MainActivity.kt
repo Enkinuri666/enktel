@@ -178,17 +178,32 @@ class MainActivity : ComponentActivity() {
                 android.view.KeyEvent.KEYCODE_MEDIA_STOP -> {
                     tv.enktel.app.voice.ActivePlayerRef.pause(); return true
                 }
+                // The full-screen live player has its own rewind (jump into
+                // the archive) and fast-forward. It is the screen that
+                // registers a zap handler, so while that handler is set the
+                // keys go on to Compose instead of becoming a plain 10 s seek
+                // on a live stream.
                 android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                    tv.enktel.app.voice.ActivePlayerRef.seekForward(30); return true
+                    if (tv.enktel.app.voice.ActivePlayerRef.channelZapHandler == null) {
+                        tv.enktel.app.voice.ActivePlayerRef.seekForward(30); return true
+                    }
                 }
                 android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                    tv.enktel.app.voice.ActivePlayerRef.seekBack(10); return true
+                    if (tv.enktel.app.voice.ActivePlayerRef.channelZapHandler == null) {
+                        tv.enktel.app.voice.ActivePlayerRef.seekBack(10); return true
+                    }
                 }
+                // Next / previous only mean "change channel" on live TV. In a
+                // film they used to be swallowed and do nothing.
                 android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                    tv.enktel.app.voice.ActivePlayerRef.channelZap(+1); return true
+                    if (tv.enktel.app.voice.ActivePlayerRef.channelZapHandler != null) {
+                        tv.enktel.app.voice.ActivePlayerRef.channelZap(+1); return true
+                    }
                 }
                 android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                    tv.enktel.app.voice.ActivePlayerRef.channelZap(-1); return true
+                    if (tv.enktel.app.voice.ActivePlayerRef.channelZapHandler != null) {
+                        tv.enktel.app.voice.ActivePlayerRef.channelZap(-1); return true
+                    }
                 }
                 android.view.KeyEvent.KEYCODE_CHANNEL_UP -> {
                     tv.enktel.app.voice.ActivePlayerRef.channelZap(+1); return true
@@ -205,6 +220,12 @@ class MainActivity : ComponentActivity() {
                     // returning true here would break every button in the app.
                     if (event.isLongPress && tv.enktel.app.voice.ActivePlayerRef.toggleFavHandler != null) {
                         tv.enktel.app.voice.ActivePlayerRef.toggleFavorite()
+                        return true
+                    }
+                    // The repeats after a long-press would otherwise reach the
+                    // player as fresh OK presses and open the channel list on
+                    // top of the favourite toast.
+                    if (event.repeatCount > 0 && tv.enktel.app.voice.ActivePlayerRef.toggleFavHandler != null) {
                         return true
                     }
                 }
@@ -1072,8 +1093,11 @@ private fun MainNav(
     // into the nav rail underneath the dialog. Both flags are in the key set,
     // so focus is re-claimed the moment the overlay goes.
     val modalOverlay = showWelcome || tourVisible
+    // Keyed on the back-stack entry, not only the route pattern: "More like
+    // this" opens movie/{key} from movie/{key}, and with the pattern alone the
+    // new page never got focus claimed for it.
     val contentFocus = tv.enktel.app.ui.components.rememberScreenFocus(
-        currentRoute, isMobileShell,
+        currentRoute, entry?.id, isMobileShell,
         enabled = !modalOverlay,
     )
 
@@ -1324,6 +1348,19 @@ private fun MainNav(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // The NavHost is reached from three places (immersive, inside the rail
+    // shell, inside the mobile scaffold) and the shell from two (beside the
+    // dock or alone). Called directly, every switch between them (opening a
+    // player, closing it, docking) disposed the NavHost and with it every
+    // screen's saved state: back from a film, Movies was on "All" at the top.
+    // Movable content keeps one NavHost that moves between the call sites.
+    val navHostLatest = androidx.compose.runtime.rememberUpdatedState(navHost)
+    val movableNavHost = remember {
+        androidx.compose.runtime.movableContentOf { p: androidx.compose.foundation.layout.PaddingValues ->
+            navHostLatest.value(p)
+        }
+    }
+
     val expandDock = {
         nowPlaying?.let { np ->
             graph.playback.expand()
@@ -1341,7 +1378,7 @@ private fun MainNav(
             nav = nav, currentRoute = currentRoute, voiceBus = voiceBus,
             kidsModeActive = kidsModeOnRoot && currentRoute == "home",
         ) { padding ->
-            navHost(padding)
+            movableNavHost(padding)
         }
     } else {
         // v1.29.0 TV cinematic phase 3 — collapsible left rail. Immersive
@@ -1355,7 +1392,7 @@ private fun MainNav(
             currentRoute == "onboarding" ||
             (currentRoute == "home" && kidsModeOnRoot)
         if (immersive) {
-            navHost(androidx.compose.foundation.layout.PaddingValues(0.dp))
+            movableNavHost(androidx.compose.foundation.layout.PaddingValues(0.dp))
         } else {
             // The rail's contents follow the "simple menu" preference, which
             // defaults on. See SettingsStore.simpleMenu and navItemsFor.
@@ -1377,6 +1414,7 @@ private fun MainNav(
             tv.enktel.app.ui.components.TvNavShell(
                 items = tv.enktel.app.ui.components.navItemsFor(simpleMenu),
                 currentRoute = currentRoute,
+                focusKey = entry?.id,
                 // A TV remote can't tap a floating window, and letting the dock
                 // compete for D-pad focus with the grid behind it makes both
                 // worse. The rail is where a TV user already goes to move
@@ -1385,15 +1423,25 @@ private fun MainNav(
                 onNowPlaying = expandDock,
                 onSelect = { route ->
                     if (currentRoute != route) {
-                        nav.navigate(route) { launchSingleTop = true }
+                        // Same as the phone tab bar: sections replace each
+                        // other instead of stacking, so Back from any section
+                        // goes to Home rather than through every section
+                        // visited, and each section comes back as it was left.
+                        nav.navigate(route) {
+                            popUpTo("home") { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 },
             ) { padding ->
-                navHost(padding)
+                movableNavHost(padding)
             }
         }
     }
     }
+    val shellLatest = androidx.compose.runtime.rememberUpdatedState(shell)
+    val movableShell = remember { androidx.compose.runtime.movableContentOf { shellLatest.value() } }
 
     // No focus modifier here, deliberately.
     //
@@ -1454,11 +1502,11 @@ private fun MainNav(
         }
         Row(Modifier.fillMaxSize()) {
             if (DockPlacement.atStart(corner)) dock()
-            Box(Modifier.weight(1f).fillMaxHeight()) { shell() }
+            Box(Modifier.weight(1f).fillMaxHeight()) { movableShell() }
             if (!DockPlacement.atStart(corner)) dock()
         }
     } else {
-        Box(Modifier.fillMaxSize()) { shell() }
+        Box(Modifier.fillMaxSize()) { movableShell() }
     }
 
     // The tour waits for the welcome video — stacking a coach-mark overlay on

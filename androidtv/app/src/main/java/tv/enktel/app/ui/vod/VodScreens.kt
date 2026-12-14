@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import tv.enktel.app.ui.components.modalFocusTrap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -155,6 +156,7 @@ private fun CategoryPickerDialog(
     onPick: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val first = tv.enktel.app.ui.components.rememberModalFocus(onDismiss)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(0.72f)),
         contentAlignment = Alignment.Center,
@@ -162,11 +164,12 @@ private fun CategoryPickerDialog(
         Column(
             Modifier.widthIn(max = 420.dp).fillMaxWidth(0.9f).fillMaxHeight(0.82f)
                 .background(EnktelSurfaceHigh, RoundedCornerShape(16.dp))
-                .padding(20.dp),
+                .padding(20.dp)
+                .modalFocusTrap(),
         ) {
             SectionTitle(title)
             Spacer(Modifier.height(12.dp))
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(Modifier.weight(1f).focusRequester(first)) {
                 item {
                     SidebarRow("All", selected == null) { onPick(null); onDismiss() }
                 }

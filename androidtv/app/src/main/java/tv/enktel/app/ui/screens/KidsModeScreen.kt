@@ -75,11 +75,19 @@ fun KidsModeScreen(graph: AppGraph, nav: NavHostController) {
 
     LaunchedEffect(p.id) {
         val keywords = listOf("family", "animation", "kids", "children", "cartoon", "disney", "nick", "junior")
+        // Filtered off the main thread, each name lowercased once: this walks
+        // the whole catalogue, and Kids mode replaces Home when it is on.
         val allMovies = try { graph.content.movies(p.id).first() } catch (_: Throwable) { emptyList() }
-        movies = allMovies.filter { m -> keywords.any { it in m.genre.lowercase() } }.take(60)
+        movies = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            allMovies.filter { m -> val g = m.genre.lowercase(); keywords.any { it in g } }.take(60)
+        }
         val allChannels = try { graph.content.channels(p.id).first() } catch (_: Throwable) { emptyList() }
-        channels = allChannels.filter { c ->
-            keywords.any { it in c.name.lowercase() || it in c.categoryName.lowercase() }
+        channels = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            allChannels.filter { c ->
+                val n = c.name.lowercase()
+                val cat = c.categoryName.lowercase()
+                keywords.any { it in n || it in cat }
+            }
         }
     }
 
