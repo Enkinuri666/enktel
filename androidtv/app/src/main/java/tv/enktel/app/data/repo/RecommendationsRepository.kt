@@ -170,6 +170,14 @@ class RecommendationsRepository(private val content: ContentRepository) {
         val topRated: List<Movie>,
         val documentaries: List<Movie>,
         val newSeries: List<tv.enktel.app.data.db.Series>,
+        /** The ten best-rated recent films, in chart order. */
+        val top10: List<Movie> = emptyList(),
+        /** Films from ex-Yu categories on this line. */
+        val exYu: List<Movie> = emptyList(),
+        /** Series from ex-Yu categories on this line. */
+        val exYuSeries: List<tv.enktel.app.data.db.Series> = emptyList(),
+        /** What the Featured banner rotates through today. */
+        val featured: List<Movie> = emptyList(),
     )
 
     suspend fun homeRails(profileId: Long): HomeRails = withContext(Dispatchers.Default) {
@@ -187,10 +195,18 @@ class RecommendationsRepository(private val content: ContentRepository) {
         // against the previous one (see FreshCatalogue) rather than off the
         // panel's `added` field, which M3U lines do not carry and Xtream lines
         // report as the provider's ingest date.
-        val justAdded = withPoster
+        val justAddedAll = withPoster
             .filter { FreshCatalogue.isNew(it.firstSeenAt, nowMs) }
             .sortedWith(compareByDescending<Movie> { it.firstSeenAt }.thenByDescending { it.year })
             .take(24)
+        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+
+        // Top 10 is a chart, so it is taken whole and first: skipping a title
+        // because another rail had it would quietly promote #2 to #1. Every
+        // rail after it, Just Added included, leaves its ten out.
+        val top10 = MovieRails.top10(withPoster, currentYear)
+        val top10Keys = top10.map { it.key }.toHashSet()
+        val justAdded = justAddedAll.filterNot { it.key in top10Keys }
 
         // Dedup is cumulative from here: a title placed on an earlier rail is
         // excluded from every later one, so the home page never shows the same
@@ -198,7 +214,10 @@ class RecommendationsRepository(private val content: ContentRepository) {
         // the most specific claim; Latest Releases then takes the newest *by
         // release year* that Just Added did not already cover, which is what
         // stops the two rails being near-identical on a freshly synced line.
-        val used = HashSet<String>().apply { addAll(justAdded.map { it.key }) }
+        val used = HashSet<String>().apply {
+            addAll(top10Keys)
+            addAll(justAdded.map { it.key })
+        }
 
         fun pick(list: List<Movie>, limit: Int): List<Movie> {
             val out = ArrayList<Movie>(limit)
@@ -211,7 +230,25 @@ class RecommendationsRepository(private val content: ContentRepository) {
             return out
         }
 
-        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        // From the Balkans: regional films and series, by the panel's own
+        // category labels. Taken straight after the chart so a line heavy in
+        // regional content does not lose this rail to the generic ones below.
+        val exYuVodIds = content.categories(profileId, "vod").first()
+            .filter { MovieRails.isExYuCategory(it.name) }.map { it.categoryId }.toHashSet()
+        val exYuSeriesIds = content.categories(profileId, "series").first()
+            .filter { MovieRails.isExYuCategory(it.name) }.map { it.categoryId }.toHashSet()
+        val exYu = pick(MovieRails.exYu(withPoster, exYuVodIds), 20)
+        val exYuSeries = if (exYuSeriesIds.isEmpty()) emptyList() else content.series(profileId).first()
+            .asSequence()
+            .filter { it.poster.isNotBlank() && it.categoryId in exYuSeriesIds }
+            .sortedWith(
+                compareByDescending<tv.enktel.app.data.db.Series> { it.year }
+                    .thenByDescending { it.rating }
+                    .thenBy { it.key },
+            )
+            .take(12)
+            .toList()
+
         // Latest Releases means *recently released*, not "the newest row we
         // happen to hold". Prefer titles from the last three years; only if too
         // few qualify (a classics-heavy line) fall back to newest-by-year so the
@@ -232,7 +269,10 @@ class RecommendationsRepository(private val content: ContentRepository) {
         // Trending: top-rated. TMDB enrichment fills `rating` from the
         // popular-and-well-reviewed slice; when a lot of titles share the
         // same rating we tie-break on year desc.
-        val trending = pick(MovieRails.trending(withPoster), 18)
+        // Trending is no longer drawn on Home: Top 10 is the chart now, and a
+        // second best-rated rail under it was the same list again. Left empty
+        // rather than computed, so it does not take titles from the rails below.
+        val trending = emptyList<Movie>()
 
         // Top Picks: TMDB-enriched titles ranked by rating regardless of
         // recency — the "curated by the algorithm" cut. Lets us guarantee
@@ -296,6 +336,16 @@ class RecommendationsRepository(private val content: ContentRepository) {
             topRated = topRatedRail,
             documentaries = docsRail,
             newSeries = seriesRail,
+            top10 = top10,
+            exYu = exYu,
+            exYuSeries = exYuSeries,
+            featured = MovieRails.featured(
+                renderable = withPoster,
+                justAdded = justAddedAll,
+                favourites = content.favoriteMovies(profileId).first(),
+                currentYear = currentYear,
+                dayOfYear = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR),
+            ),
         )
     }
 }

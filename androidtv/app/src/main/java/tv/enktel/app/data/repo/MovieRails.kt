@@ -143,6 +143,135 @@ object MovieRails {
             }
             .sortedWith(compareByDescending<Movie> { it.rating }.thenByDescending { it.year }.then(byKey))
 
+    // ---- the v1.109 home refresh ------------------------------------------
+
+    /** How many titles the Top 10 rail claims. The name is the promise. */
+    const val TOP_10 = 10
+
+    /** Rating floor for [top10]: a chart of the good, not of the rated. */
+    const val TOP_10_MIN_RATING = 6.5
+
+    /**
+     * Top 10 — the ten best-rated *recent* films on this line.
+     *
+     * Trending used to be every title rated 6.5 or more, best first, which on a
+     * real line is several hundred films and is the same list as Top Rated with
+     * a different name. A chart is short and current: the last three release
+     * years, best first. A classics-heavy line with fewer than ten recent
+     * titles falls back to the all-time order so the rail still fills.
+     */
+    fun top10(renderable: List<Movie>, currentYear: Int): List<Movie> {
+        val rated = renderable.filter { it.rating >= TOP_10_MIN_RATING }
+        val recent = rated.filter { it.year >= currentYear - 2 }
+        val pool = if (recent.size >= TOP_10) recent else rated
+        return pool
+            .sortedWith(compareByDescending<Movie> { it.rating }.thenByDescending { it.year }.then(byKey))
+            .take(TOP_10)
+    }
+
+    /**
+     * Words in a category name that mark it as from the former Yugoslavia.
+     *
+     * Panels label regional content in their own shorthand — "EX-YU | FILMOVI",
+     * "EXYU SERIJE", "HR | Domaći filmovi", "BALKAN MOVIES", "SRB FILMOVI" —
+     * so this is a list of whole words rather than one spelling. Two-letter
+     * country codes are matched as whole words only, so "HR" does not fire on
+     * "THRILLER" and "BA" does not fire on "BASKETBALL".
+     */
+    private val EX_YU_WORDS = setOf(
+        "EXYU", "YU", "BALKAN", "BALKANS", "BALKANSKI", "HR", "CRO", "HRV", "SRB", "RS", "BIH",
+        "MKD", "SLO", "MNE", "CG", "HRVATSKA", "HRVATSKI", "SRBIJA", "BOSNA", "CROATIA", "SERBIA",
+        "BOSNIA", "SLOVENIJA", "MAKEDONIJA", "DOMACI", "DOMACE", "DOMACA",
+    )
+
+    /**
+     * Is this catalogue category regional (ex-Yu) content?
+     *
+     * Diacritics are folded first ("Domaći" → "DOMACI") and "EX-YU", "EX YU"
+     * and "EX.YU" are joined, so every spelling meets the same word list.
+     */
+    fun isExYuCategory(name: String): Boolean {
+        val folded = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .replace('Đ', 'D').replace('đ', 'd')
+            .uppercase()
+            .replace(Regex("EX[\\s.\\-_]*YU"), "EXYU")
+        return folded.split(Regex("[^A-Z]+")).any { it in EX_YU_WORDS }
+    }
+
+    /**
+     * From the Balkans — regional films, best and newest first.
+     *
+     * [exYuCategoryIds] are the vod category ids whose names pass
+     * [isExYuCategory]; the catalogue row carries only the id.
+     */
+    fun exYu(renderable: List<Movie>, exYuCategoryIds: Set<String>): List<Movie> =
+        if (exYuCategoryIds.isEmpty()) emptyList() else renderable
+            .filter { it.categoryId in exYuCategoryIds }
+            .sortedWith(
+                compareByDescending<Movie> { it.year }
+                    .thenByDescending { it.rating }
+                    .thenByDescending { it.firstSeenAt }
+                    .then(byKey),
+            )
+
+    /** How many titles the Featured banner rotates through. */
+    const val FEATURED = 6
+
+    /**
+     * What the Featured banner shows, picked fresh each day.
+     *
+     * It was the viewer's favourites followed by the most recently added
+     * films, so anyone with a favourite saw the same film lead Home every day
+     * for as long as it stayed a favourite. Now:
+     *
+     * 1. Two titles new to the line since the last sync ([justAdded]), because
+     *    "what's new" is why people open the app.
+     * 2. Well-rated recent films (7+ from the last three release years),
+     *    rotated by [dayOfYear] so the set changes every day but holds still
+     *    for the day.
+     * 3. One favourite, last, so it is still there without leading every time.
+     * 4. Anything well rated, to fill a thin catalogue.
+     *
+     * Within each source, titles with real 16:9 backdrop art come first: a
+     * banner cropped out of a portrait poster is the weakest thing on Home.
+     */
+    fun featured(
+        renderable: List<Movie>,
+        justAdded: List<Movie>,
+        favourites: List<Movie>,
+        currentYear: Int,
+        dayOfYear: Int,
+        limit: Int = FEATURED,
+    ): List<Movie> {
+        val out = LinkedHashMap<String, Movie>()
+        val artFirst = compareByDescending<Movie> { it.backdrop.isNotBlank() }
+        fun take(list: List<Movie>, n: Int) {
+            var added = 0
+            for (m in list) {
+                if (out.size >= limit || added >= n) return
+                if (m.poster.isBlank() || m.key in out) continue
+                out[m.key] = m
+                added++
+            }
+        }
+        take(justAdded.sortedWith(artFirst), 2)
+        val best = renderable
+            .filter { it.rating >= 7.0 && it.year >= currentYear - 2 }
+            .sortedWith(artFirst.thenByDescending { it.rating }.then(byKey))
+        if (best.isNotEmpty()) {
+            // Rotate inside the art-first half so the daily turn never swaps a
+            // backdrop for a cropped poster.
+            val withArt = best.filter { it.backdrop.isNotBlank() }
+            val head = withArt.ifEmpty { best }
+            val shift = Math.floorMod(dayOfYear * 3, head.size)
+            take(head.drop(shift) + head.take(shift) + (best - head.toSet()), limit - 1 - out.size)
+        }
+        take(favourites.sortedWith(artFirst), 1)
+        take(topRated(renderable).sortedWith(artFirst), limit)
+        return out.values.toList()
+    }
+
     // The mood keyword sets, named so both the rail and any future caller use
     // the same definition of what "gritty" means.
     val MOOD_FAST_PACED = listOf("action", "adventure", "thriller", "war", "crime")

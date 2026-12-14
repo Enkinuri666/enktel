@@ -115,11 +115,16 @@ class SportsRepository(private val content: ContentRepository, private val epg: 
      * kept — the "Other" bucket catches anything without a specific league tag so no
      * sport ever silently disappears.
      */
-    suspend fun load(profileId: Long, filter: String = ""): Map<String, List<SportsFixture>> =
+    suspend fun load(
+        profileId: Long,
+        filter: String = "",
+        pastMs: Long = PAST_WINDOW,
+        futureMs: Long = FUTURE_WINDOW,
+    ): Map<String, List<SportsFixture>> =
         withContext(Dispatchers.Default) {
             val now = System.currentTimeMillis()
-            val from = now - PAST_WINDOW
-            val to = now + FUTURE_WINDOW
+            val from = now - pastMs
+            val to = now + futureMs
             val HITS_CAP = 2000
 
             val channels = content.channels(profileId).first()
@@ -302,6 +307,19 @@ class SportsRepository(private val content: ContentRepository, private val epg: 
             .toList()
     }
 
+    /**
+     * Home's "Sport today" rail: what is on now and what kicks off soon.
+     *
+     * The same scan as the hub, over a window that fits the question — four
+     * hours back (a match that started at lunch is still on) and [horizonMs]
+     * ahead — rather than the hub's ten days, so Home pays for a day of guide
+     * and not a fortnight.
+     */
+    suspend fun today(profileId: Long, horizonMs: Long = TODAY_HORIZON, limit: Int = 12): List<SportsFixture> {
+        val now = System.currentTimeMillis()
+        return todayRail(load(profileId, pastMs = TimeUnit.HOURS.toMillis(4), futureMs = horizonMs), now, horizonMs, limit)
+    }
+
     /** All distinct sport names present across the loaded event set, sorted for stable UI. */
     fun sportsInSet(events: Map<String, List<SportsFixture>>): List<String> {
         val counts = events.values.flatten().groupingBy { it.event.sport }.eachCount()
@@ -322,6 +340,32 @@ class SportsRepository(private val content: ContentRepository, private val epg: 
      * logic that touches neither.
      */
     companion object {
+        /** How far ahead "Sport today" looks. */
+        val TODAY_HORIZON: Long = TimeUnit.HOURS.toMillis(12)
+
+        /**
+         * Pick the "Sport today" rail out of a loaded phase map.
+         *
+         * Live fixtures first, the one closest to its end leading (it is the
+         * one you are about to miss), then kick-offs inside [horizonMs], soonest
+         * first. Programmes the scan could only file under "Other" are left
+         * out: on a real line that bucket is studio shows, highlights and
+         * filler, and a Home rail is the wrong place for them.
+         */
+        fun todayRail(
+            phases: Map<String, List<SportsFixture>>,
+            now: Long,
+            horizonMs: Long = TODAY_HORIZON,
+            limit: Int = 12,
+        ): List<SportsFixture> {
+            val all = (phases["LIVE"].orEmpty() + phases["UPCOMING"].orEmpty())
+                .filter { it.event.sport != "Other" }
+            val live = all.filter { it.phaseAt(now) == "LIVE" }.sortedBy { it.event.endMs }
+            val soon = all.filter { it.phaseAt(now) == "UPCOMING" && it.event.startMs <= now + horizonMs }
+                .sortedBy { it.event.startMs }
+            return (live + soon).take(limit)
+        }
+
     /** Broad tokens on the channel category/name that always count as sports. Expanded from
      *  the v1.5.0 list to catch more regional broadcasters and the common Xtream naming
      *  patterns ("SPORT | US: NBA", "DE | Sky Sport", "UK ⚽ Premier League HD", etc). */
