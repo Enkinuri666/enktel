@@ -363,7 +363,9 @@ class SportsRepository(private val content: ContentRepository, private val epg: 
             val live = all.filter { it.phaseAt(now) == "LIVE" }.sortedBy { it.event.endMs }
             val soon = all.filter { it.phaseAt(now) == "UPCOMING" && it.event.startMs <= now + horizonMs }
                 .sortedBy { it.event.startMs }
-            return (live + soon).take(limit)
+            // One card per match: the same title airing twice (a delayed feed, a second
+            // line that started earlier) reads as a duplicate on the home screen.
+            return (live + soon).distinctBy { it.event.title.trim().lowercase() }.take(limit)
         }
 
     /** Broad tokens on the channel category/name that always count as sports. Expanded from

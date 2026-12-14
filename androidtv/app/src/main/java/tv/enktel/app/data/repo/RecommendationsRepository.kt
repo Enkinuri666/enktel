@@ -237,7 +237,10 @@ class RecommendationsRepository(private val content: ContentRepository) {
             .filter { MovieRails.isExYuCategory(it.name) }.map { it.categoryId }.toHashSet()
         val exYuSeriesIds = content.categories(profileId, "series").first()
             .filter { MovieRails.isExYuCategory(it.name) }.map { it.categoryId }.toHashSet()
-        val exYu = pick(MovieRails.exYu(withPoster, exYuVodIds), 20)
+        // A category row, so it lists every ex-Yu film rather than whatever the Top 10
+        // left over: with a small local catalogue the Top 10 can take most of them and
+        // the row shrank to one poster. The films it shows still count as used below.
+        val exYu = MovieRails.exYu(withPoster, exYuVodIds).take(20).also { list -> list.forEach { used.add(it.key) } }
         val exYuSeries = if (exYuSeriesIds.isEmpty()) emptyList() else content.series(profileId).first()
             .asSequence()
             .filter { it.poster.isNotBlank() && it.categoryId in exYuSeriesIds }

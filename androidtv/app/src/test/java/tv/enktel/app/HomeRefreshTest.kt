@@ -132,4 +132,18 @@ class HomeRefreshTest {
         val out = SportsRepository.todayRail(phases, now)
         assertEquals(listOf("ends soon", "ends late", "tonight"), out.map { it.event.title })
     }
+
+    @Test fun `sport today shows the same match once`() {
+        val now = 100 * hour
+        val phases = mapOf(
+            "LIVE" to listOf(
+                fx("Arsenal v Chelsea", now - hour, now + hour),
+                fx("arsenal v chelsea ", now - hour / 2, now + hour + hour / 2),
+            ),
+            "UPCOMING" to listOf(fx("Arsenal v Chelsea", now + 2 * hour, now + 4 * hour)),
+        )
+        val out = SportsRepository.todayRail(phases, now)
+        assertEquals(1, out.size)
+        assertEquals(now + hour, out.single().event.endMs)
+    }
 }
