@@ -71,12 +71,13 @@ jobs:
           git checkout HEAD -- androidtv
           git reset -q
           git status --short
+          python3 -m pip install --quiet pillow
           mkdir -p .home-shots
           for side in before after; do
             for f in home-mobile home-full-mobile home-bigscreen-tv home-full-bigscreen-tv; do
               src="$RUNNER_TEMP/$side/$f.png"
               [ -f "$src" ] || { echo "missing $src"; continue; }
-              convert "$src" -resize 50% -quality 82 ".home-shots/$side-$f.jpg"
+              python3 -c 'import sys; from PIL import Image; im=Image.open(sys.argv[1]).convert("RGB"); im.resize((im.width//2, im.height//2), Image.LANCZOS).save(sys.argv[2], quality=82)' "$src" ".home-shots/$side-$f.jpg"
             done
           done
           ls -la .home-shots
