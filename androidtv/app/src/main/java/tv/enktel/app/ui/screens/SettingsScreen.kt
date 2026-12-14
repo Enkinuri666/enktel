@@ -1676,7 +1676,8 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
         }
         Text(
             if (tv.enktel.app.BuildConfig.FLAVOR == "mobile")
-                "Drag the mini window to move it between corners, or tap it to go full screen."
+                "With the phone upright, the player sits in a bar above the tabs: tap it to go " +
+                "full screen, or swipe it down to close. Size and corner apply with the phone on its side."
             else "While docked, ▶ at the top of the side menu returns you to full screen. " +
                 "The remote's play/pause and channel keys keep working.",
             color = EnktelTextDim, fontSize = 13.sp,

@@ -131,6 +131,13 @@ fun MobileScaffold(
      *  nav so a child can't navigate out of the filtered content via Live TV
      *  / Search / More, defeating the whole point of the mode. */
     kidsModeActive: Boolean = false,
+    /**
+     * The docked player's bar, when something is docked on a phone held
+     * upright. Drawn above the tabs, and the content is padded by
+     * [tv.enktel.app.ui.player.MiniBarReserve] so the bar sits below the
+     * screen rather than over its last row.
+     */
+    miniBar: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     var showMore by remember { mutableStateOf(false) }
@@ -178,11 +185,12 @@ fun MobileScaffold(
     // phone", so the two agree rather than each having their own idea.
     val shape = tv.enktel.app.ui.components.rememberScreenShape()
     val useRail = showBar && !shape.narrow
-    val bottomPad = if (showBar && !useRail) {
+    val showMiniBar = miniBar != null && !immersive
+    val bottomPad = (if (showBar && !useRail) {
         72.dp + sysNavPad.calculateBottomPadding()
     } else {
         sysNavPad.calculateBottomPadding()
-    }
+    }) + if (showMiniBar) tv.enktel.app.ui.player.MiniBarReserve else 0.dp
 
     val onTab: (MobileTab) -> Unit = { tab ->
         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
@@ -215,12 +223,19 @@ fun MobileScaffold(
             }
         }
 
-        if (showBar && !useRail) {
-            BottomTabBar(
-                current = currentRoute.orEmpty(),
-                onTab = onTab,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-            )
+        androidx.compose.foundation.layout.Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            if (showMiniBar) {
+                androidx.compose.foundation.layout.Box(
+                    if (showBar && !useRail) Modifier else Modifier.navigationBarsPadding(),
+                ) { miniBar?.invoke() }
+            }
+            if (showBar && !useRail) {
+                BottomTabBar(
+                    current = currentRoute.orEmpty(),
+                    onTab = onTab,
+                    modifier = Modifier.navigationBarsPadding(),
+                )
+            }
         }
 
         if (showMore) MoreSheet(

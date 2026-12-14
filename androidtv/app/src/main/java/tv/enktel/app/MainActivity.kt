@@ -1371,12 +1371,31 @@ private fun MainNav(
         Unit
     }
 
+    // A phone held upright gets the docked player as a bar above its tabs; a
+    // wide screen (television, tablet, a phone on its side) keeps the column
+    // beside the content. A column takes width, which a portrait phone has
+    // none of: it squeezed every screen into half the display and left a
+    // full-height strip of black under the picture. See MiniPlayerBar.
+    val screenShape = tv.enktel.app.ui.components.rememberScreenShape()
+    val dockAsBar = isMobileShell && screenShape.narrow
+
     val shell = @Composable {
     if (isMobileShell) {
         val kidsModeOnRoot by graph.settings.kidsModeEnabled.collectAsStateWithLifecycle(initialValue = false)
+        val barNow = nowPlaying?.takeIf { docked && dockAsBar }
         tv.enktel.app.ui.mobile.MobileScaffold(
             nav = nav, currentRoute = currentRoute, voiceBus = voiceBus,
             kidsModeActive = kidsModeOnRoot && currentRoute == "home",
+            miniBar = barNow?.let { np ->
+                {
+                    tv.enktel.app.ui.player.MiniPlayerBar(
+                        session = graph.playback,
+                        now = np,
+                        onExpand = expandDock,
+                        onClose = { graph.playback.stop() },
+                    )
+                }
+            },
         ) { padding ->
             movableNavHost(padding)
         }
@@ -1468,7 +1487,7 @@ private fun MainNav(
     // out here rather than inside the NavHost, which is what lets playback
     // survive a change of destination.
     val np = nowPlaying
-    if (docked && np != null) {
+    if (docked && np != null && !dockAsBar) {
         val corner = runCatching {
             DockCorner.valueOf(dockCornerName)
         }.getOrDefault(DockCorner.BOTTOM_END)

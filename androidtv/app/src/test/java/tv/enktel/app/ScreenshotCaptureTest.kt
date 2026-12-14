@@ -922,6 +922,31 @@ class ScreenshotCaptureTest {
         }
     }
 
+    /** Home with a channel docked: the phone's player bar above the tabs. */
+    @Test @Config(qualifiers = PHONE)
+    fun shellWithDockedPlayer() = shot("shell-docked") { g, nav ->
+        tv.enktel.app.ui.mobile.MobileScaffold(
+            nav = nav, currentRoute = "home",
+            miniBar = {
+                tv.enktel.app.ui.player.MiniBarContent(
+                    title = "AU | Channel 9 HD", subtitle = "A Current Affair",
+                    live = true, playing = true, progress = 0f,
+                    onToggle = {}, onExpand = {}, onClose = {},
+                ) {
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(androidx.compose.ui.graphics.Color(0xFF2B3A4A), androidx.compose.ui.graphics.Color(0xFF6B4E3A)),
+                            ),
+                        ),
+                    )
+                }
+            },
+        ) { pad ->
+            Box(Modifier.padding(pad)) { tv.enktel.app.ui.screens.HomeScreen(g, nav) }
+        }
+    }
+
     @Test @Config(qualifiers = TV)
     fun guideOnTelevision() = shot("guide-bigscreen") { g, nav -> tv.enktel.app.ui.guide.GuideScreen(g, nav) }
 

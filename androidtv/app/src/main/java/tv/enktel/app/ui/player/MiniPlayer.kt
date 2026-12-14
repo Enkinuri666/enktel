@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +35,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -367,5 +373,196 @@ private fun MiniIconButton(glyph: String, modifier: Modifier, onClick: () -> Uni
         contentAlignment = Alignment.Center,
     ) {
         tv.enktel.app.ui.components.GlyphIcon(glyph, tint = Color.White, size = 16.dp)
+    }
+}
+
+/**
+ * Space the phone's mini bar takes at the foot of the content, gap included.
+ *
+ * The bar is part of the layout, not laid over it (the same rule as the
+ * column above), so the scaffold adds this to the content's bottom padding
+ * and the last row of every screen scrolls clear of it.
+ */
+val MiniBarReserve = 76.dp
+
+/**
+ * The docked player on a phone held upright: a bar across the bottom, above
+ * the tabs.
+ *
+ * > Fix pip docked player, it looks terrible and designed extremely poorly
+ *
+ * On a phone in portrait the side column [MiniPlayer] uses on a television
+ * is the wrong shape. A screen 400 dp wide gave half its width to a 16:9
+ * window, so every screen was squeezed into the other half and the column
+ * under the window was an empty strip of black the full height of the phone.
+ * A column suits a wide screen, where there is width to spare; a portrait
+ * phone has height to spare, so the player takes a short strip of height
+ * instead, the way music and video apps do it: picture on the left, what is
+ * playing beside it, play/pause and close on the right, and a tap anywhere
+ * else to go full screen.
+ */
+@UnstableApi
+@Composable
+fun MiniPlayerBar(
+    session: PlaybackSession,
+    now: PlaybackSession.NowPlaying,
+    onExpand: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val engine = session.engineOrNull() ?: return
+    var playing by remember { mutableStateOf(true) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(engine) {
+        while (true) {
+            playing = engine.player.isPlaying
+            val dur = engine.player.duration
+            progress = if (dur > 0) {
+                (engine.player.currentPosition.toFloat() / dur).coerceIn(0f, 1f)
+            } else 0f
+            delay(500)
+        }
+    }
+    MiniBarContent(
+        title = now.title,
+        subtitle = now.subtitle,
+        live = now.kind == PlaybackSession.Kind.LIVE,
+        playing = playing,
+        progress = progress,
+        onToggle = {
+            if (engine.player.isPlaying) engine.player.pause() else engine.player.play()
+            playing = !playing
+        },
+        onExpand = onExpand,
+        onClose = onClose,
+        modifier = modifier,
+    ) {
+        // TEXTURE_VIEW for the same reason as the window above: the picture
+        // sits inside a rounded clip, which a SurfaceView ignores.
+        ContentFrame(
+            player = engine.player,
+            surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+            contentScale = ContentScale.Fit,
+            keepContentOnReset = true,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/**
+ * The bar itself, with the picture passed in, so the screenshot harness can
+ * draw it without a player.
+ */
+@Composable
+fun MiniBarContent(
+    title: String,
+    subtitle: String,
+    live: Boolean,
+    playing: Boolean,
+    progress: Float,
+    onToggle: () -> Unit,
+    onExpand: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    picture: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
+            .height(64.dp)
+            .clip(shape)
+            .background(EnktelSurfaceHigh)
+            .border(1.dp, Color.White.copy(0.10f), shape)
+            .pointerInput(Unit) {
+                // A swipe down puts it away, as it does in every app that has
+                // one of these; a tap anywhere not on a button opens it.
+                var dy = 0f
+                detectDragGestures(
+                    onDragStart = { dy = 0f },
+                    onDragEnd = { if (dy > 90f) onClose() },
+                ) { change, drag -> change.consume(); dy += drag.y }
+            }
+            .pointerInput(Unit) { detectTapGestures { onExpand() } },
+    ) {
+        Row(
+            Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(16f / 9f)
+                    .background(Color.Black),
+            ) {
+                picture()
+                if (live) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(EnktelLive)
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    ) {
+                        Text("LIVE", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                    }
+                }
+            }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp, end = 4.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    title,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subtitle.ifBlank { if (live) "Live TV" else "Now playing" },
+                    color = EnktelTextDim,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BarButton(if (playing) "❚❚" else "▶", if (playing) "Pause" else "Play", onToggle)
+            BarButton("✕", "Close player", onClose)
+            Spacer(Modifier.width(4.dp))
+        }
+        if (!live && progress > 0f) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(Color.White.copy(0.12f)),
+            ) {
+                Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(EnktelBlue))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarButton(glyph: String, label: String, onClick: () -> Unit) {
+    // 48 dp: the smallest target a thumb hits reliably. The old window's
+    // 30 dp circles over the picture were easy to miss and hid what was
+    // playing.
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .semantics { contentDescription = label; role = Role.Button }
+            .pointerInput(glyph) { detectTapGestures { onClick() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        tv.enktel.app.ui.components.GlyphIcon(glyph, tint = Color.White, size = 20.dp)
     }
 }
