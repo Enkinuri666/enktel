@@ -466,7 +466,7 @@ fun MiniBarContent(
     modifier: Modifier = Modifier,
     picture: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier
             .fillMaxWidth()
