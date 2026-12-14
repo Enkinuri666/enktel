@@ -48,9 +48,10 @@ jobs:
       - name: After (this branch)
         working-directory: androidtv
         run: |
-          ./gradlew :app:testTvDebugUnitTest :app:testMobileDebugUnitTest --no-daemon \
-            -Penktel.shots=1 -Penktel.shots.dir="$RUNNER_TEMP/after" \
-            --tests 'tv.enktel.app.ScreenshotCaptureTest.home*'
+          # --tests binds to the task just before it, so each task gets its own.
+          ./gradlew --no-daemon -Penktel.shots=1 -Penktel.shots.dir="$RUNNER_TEMP/after" \
+            :app:testTvDebugUnitTest --tests 'tv.enktel.app.ScreenshotCaptureTest.home*' \
+            :app:testMobileDebugUnitTest --tests 'tv.enktel.app.ScreenshotCaptureTest.home*'
 
       - name: Before (main, same capture harness)
         run: |
@@ -58,9 +59,9 @@ jobs:
           git checkout origin/main -- androidtv
           cp "$RUNNER_TEMP/harness.kt" androidtv/app/src/test/java/tv/enktel/app/ScreenshotCaptureTest.kt
           cd androidtv
-          ./gradlew :app:testTvDebugUnitTest :app:testMobileDebugUnitTest --no-daemon \
-            -Penktel.shots=1 -Penktel.shots.dir="$RUNNER_TEMP/before" \
-            --tests 'tv.enktel.app.ScreenshotCaptureTest.home*'
+          ./gradlew --no-daemon -Penktel.shots=1 -Penktel.shots.dir="$RUNNER_TEMP/before" \
+            :app:testTvDebugUnitTest --tests 'tv.enktel.app.ScreenshotCaptureTest.home*' \
+            :app:testMobileDebugUnitTest --tests 'tv.enktel.app.ScreenshotCaptureTest.home*'
 
       - name: Commit JPEGs
         run: |
