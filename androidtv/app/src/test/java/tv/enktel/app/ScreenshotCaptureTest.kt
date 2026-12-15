@@ -837,10 +837,98 @@ class ScreenshotCaptureTest {
     }
 
     @Test @Config(qualifiers = PHONE)
-    fun home() = shot("home") { g, nav -> tv.enktel.app.ui.screens.HomeScreen(g, nav) }
+    fun home() = homeShot("home")
 
     @Test @Config(qualifiers = TV)
-    fun homeOnTelevision() = shot("home-bigscreen") { g, nav -> tv.enktel.app.ui.screens.HomeScreen(g, nav) }
+    fun homeOnTelevision() = homeShot("home-bigscreen")
+
+    /**
+     * The whole of Home in one picture, on a screen tall enough to lay out
+     * every rail. A normal capture shows the banner and the top of one rail,
+     * which says nothing about the order of the page under it.
+     */
+    @Test @Config(qualifiers = "w411dp-h2600dp-xhdpi")
+    fun homeFull() = homeShot("home-full")
+
+    @Test @Config(qualifiers = "w960dp-h2000dp-television-xhdpi-notouch")
+    fun homeFullOnTelevision() = homeShot("home-full-bigscreen")
+
+    /**
+     * Home with what a real line has and the generic seed does not: films new
+     * since the last sync, films with 16:9 art, a played film, and an ex-Yu
+     * film and series category, the way Balkan panels label them.
+     */
+    private fun homeShot(name: String) {
+        val g = graph()
+        val p = everything(g)
+        seedHomeExtras(g, p)
+        themed { tv.enktel.app.ui.screens.HomeScreen(g, androidx.navigation.compose.rememberNavController()) }
+        settle(steps = ART_STEPS, pauseMs = 40)
+        capture(name)
+    }
+
+    private fun seedHomeExtras(g: AppGraph, profileId: Long): Unit = runBlocking {
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        g.db.contentDao().upsertCategories(
+            listOf(
+                tv.enktel.app.data.db.Category(
+                    key = "$profileId:vod:y0", profileId = profileId, kind = "vod",
+                    categoryId = "y0", name = "EX-YU | FILMOVI", sortIdx = 10,
+                ),
+                tv.enktel.app.data.db.Category(
+                    key = "$profileId:series:ys0", profileId = profileId, kind = "series",
+                    categoryId = "ys0", name = "EX-YU | SERIJE", sortIdx = 10,
+                ),
+            ),
+        )
+        val films = listOf(
+            "Ljeto na Visu", "Kad svane dan", "Zagorje", "Posljednji vlak",
+            "Plavi most", "Sjena Neretve", "Dalmatinska noć", "Dunavski put",
+        )
+        g.db.contentDao().upsertMovies(
+            films.mapIndexed { i, name ->
+                tv.enktel.app.data.db.Movie(
+                    key = "$profileId:y$i", profileId = profileId, streamId = (5000 + i).toLong(),
+                    name = name, year = year - (i % 4), categoryId = "y0",
+                    genre = listOf("Drama", "Comedy", "Thriller", "Romance")[i % 4],
+                    addedAt = (now - i * day) / 1000L,
+                    // Half of them new since the last sync, for Just Added.
+                    firstSeenAt = if (i % 2 == 0) now - i * day else 0L,
+                    rating = 7.0 + (i % 5) / 2.0,
+                    poster = art(60 + i),
+                    backdrop = art(60 + i, wide = true),
+                    plot = "Jedno ljeto na otoku, i obitelj koja se nakon dvadeset godina vraća kući.",
+                )
+            },
+        )
+        g.db.contentDao().upsertSeries(
+            listOf("Mali grad", "Kumovi", "Novine", "Na granici").mapIndexed { i, name ->
+                tv.enktel.app.data.db.Series(
+                    key = "$profileId:ys$i", profileId = profileId,
+                    seriesId = (6000 + i).toLong(), name = name, year = year - i,
+                    categoryId = "ys0", genre = "Drama", rating = 7.8 - i * 0.2,
+                    poster = art(80 + i),
+                )
+            },
+        )
+        // Two films part-watched, so Jump back in has something to show.
+        listOf(1 to 0.35, 6 to 0.7).forEach { (i, frac) ->
+            g.content.saveProgress(
+                tv.enktel.app.data.db.WatchProgress(
+                    key = "$profileId:vod:${3000 + i}", profileId = profileId, kind = "vod",
+                    refId = (3000 + i).toLong(), name = listOf(
+                        "The Northern Line", "Ridgeline", "Harbourlight", "Ashgrove",
+                        "The Long Weekend", "Saltmarsh", "Winterfold",
+                    )[i],
+                    poster = art(i, wide = true), url = "http://x/$i.mp4",
+                    positionMs = (frac * 6_000_000).toLong(), durationMs = 6_000_000,
+                    updatedAt = now - i * 60_000L,
+                ),
+            )
+        }
+    }
 
     @Test @Config(qualifiers = PHONE)
     fun discover() = discoverShot("discover")
