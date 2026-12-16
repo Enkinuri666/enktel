@@ -90,14 +90,20 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
     // mid-typing. Primed from the stored value once per profile.
     var supplementalUrl by remember(p.id) { mutableStateOf(p.epgUrl) }
 
+    // The profile as stored now. Save and Clear write the supplemental URL
+    // straight to the database, so a refresh after them must not use the copy
+    // this screen was opened with.
+    suspend fun fresh(): Profile =
+        runCatching { graph.db.profileDao().byId(p.id) }.getOrNull() ?: p
+
     // Community XMLTV guides to offer, this line's own country first (read from
     // its tvg-ids). Lets a thin-guide line fill its gaps in one tap instead of
     // hunting for a URL. See EpgSources.
-    val suggestions by produceState(
-        emptyList<tv.enktel.app.data.epg.EpgSources.Source>(), p.id,
-    ) {
-        value = runCatching { graph.epg.epgSourceSuggestions(p.id) }.getOrDefault(emptyList())
+    val noSuggestions = tv.enktel.app.data.epg.EpgSources.Suggestions(emptyList(), emptyList())
+    val suggestionSet by produceState(noSuggestions, p.id) {
+        value = runCatching { graph.epg.epgSourceSuggestions(p.id) }.getOrDefault(noSuggestions)
     }
+    val suggestions = suggestionSet.sources
     // One tap: adopt a suggested guide as this profile's supplemental source and
     // pull it straight away, so programmes appear without a second trip to Save +
     // Refresh. Shares `busy` with Refresh so neither can run over the other.
@@ -107,9 +113,12 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
         busy = true
         scope.launch {
             runCatching {
-                graph.db.profileDao().update(p.copy(epgUrl = src.url))
-                graph.epg.refresh(p)
-            }.onSuccess { tick++; toaster.success("Using the ${src.label} guide — fetching programmes…") }
+                val updated = p.copy(epgUrl = src.url)
+                graph.db.profileDao().update(updated)
+                // With the match after it, so channels the new guide names but
+                // the panel left without an id pick it up straight away.
+                graph.epg.refreshAndAutoFix(updated)
+            }.onSuccess { tick++; toaster.success("Using the ${src.label} guide.") }
                 .onFailure { toaster.error("Couldn't load that guide: ${it.message ?: "unknown"}") }
             busy = false
         }
@@ -150,12 +159,19 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
                     "${c.channelsWithEpg} / ${c.totalChannels} channels have EPG right now",
                     color = pctColor, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                 )
-                val horizonDays = if (c.horizonMs > 0) {
-                    ((c.horizonMs - System.currentTimeMillis()) / (24L * 3_600_000L))
-                        .coerceAtLeast(0)
-                } else 0
+                // Hours under two days: "1 day" used to stand for anything from
+                // 24 to 47 hours, which hid how short a thin panel guide is.
+                // The app keeps eight days of whatever it is given, so a short
+                // reach is the guide's own, and a supplemental one can extend it.
+                val hoursAhead = if (c.horizonMs > 0) {
+                    ((c.horizonMs - System.currentTimeMillis()) / 3_600_000L).coerceAtLeast(0)
+                } else 0L
                 Text(
-                    "Guide reaches ${horizonDays} day${if (horizonDays == 1L) "" else "s"} ahead.",
+                    when {
+                        hoursAhead == 0L -> "No programmes loaded ahead yet."
+                        hoursAhead < 48 -> "Guide reaches $hoursAhead hour${if (hoursAhead == 1L) "" else "s"} ahead — that is as far as this line's guide goes. A supplemental guide below can add more days."
+                        else -> "Guide reaches ${hoursAhead / 24} days ahead."
+                    },
                     color = EnktelTextDim, fontSize = 12.sp,
                 )
             }
@@ -167,8 +183,17 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
                         if (busy) return@FocusButton
                         busy = true
                         scope.launch {
-                            runCatching { graph.epg.refresh(p) }
-                                .onSuccess { tick++; toaster.success("EPG refreshed") }
+                            // Refresh, then match the channels still without a
+                            // guide, the same pass the background refresh runs.
+                            // The stored profile, not the one this screen opened
+                            // with: a supplemental URL saved since is in it.
+                            runCatching { graph.epg.refreshAndAutoFix(fresh()) }
+                                .onSuccess { r ->
+                                    tick++
+                                    toaster.success(
+                                        if (r.idsFixed > 0) "EPG refreshed, ${r.idsFixed} more channels matched" else "EPG refreshed",
+                                    )
+                                }
                                 .onFailure { toaster.error("EPG refresh failed: ${it.message ?: "unknown"}") }
                             busy = false
                         }
@@ -190,7 +215,7 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
                     if (matching || busy) return@FocusButton
                     matching = true
                     scope.launch {
-                        runCatching { graph.epg.autoFillEpgIds(p) }
+                        runCatching { graph.epg.autoFillEpgIds(fresh()) }
                             .onSuccess { res ->
                                 autoResult = res
                                 when {
@@ -204,7 +229,7 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
                                         toaster.success(
                                             "Matched ${res.applied} channel${if (res.applied == 1) "" else "s"} — refreshing guide…",
                                         )
-                                        runCatching { graph.epg.refresh(p) }
+                                        runCatching { graph.epg.refresh(fresh()) }
                                         tick++
                                     }
                                     // Nothing changed because the gapped channels
@@ -226,14 +251,23 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
                 if (!res.noSource && res.directorySize > 0) {
                     Text(
                         buildString {
+                            // Every gapped channel lands in exactly one of these,
+                            // so the numbers add up to the first one.
                             append("Matched ${res.applied} of ${res.scannedMissing} gapped channel")
                             append(if (res.scannedMissing == 1) "" else "s")
-                            append(" against ${res.directorySize} guide channels.")
+                            append(" against ${res.directorySize} guide channels")
+                            if (res.fromSiblings > 0) {
+                                append(" (${res.fromSiblings} to another feed of the same channel on this line)")
+                            }
+                            append(".")
                             if (res.alreadyCorrect > 0) {
                                 append(" ${res.alreadyCorrect} already use this guide's ids but it has no programmes for them.")
                             }
-                            if (res.stillMissing.isNotEmpty()) {
-                                append(" ${res.stillMissing.size} found no name match.")
+                            if (res.loose > 0) {
+                                append(" ${res.loose} had only a loose match, left alone.")
+                            }
+                            if (res.noMatch > 0) {
+                                append(" ${res.noMatch} found no name match.")
                             }
                         },
                         color = EnktelTextDim, fontSize = 12.sp,
@@ -268,7 +302,8 @@ fun EpgFinderScreen(graph: AppGraph, nav: NavHostController) {
             // adopts it and fetches straight away.
             if (suggestions.isNotEmpty()) {
                 Text(
-                    "Or pick a community guide (this line looks like: ${suggestions.first().label})",
+                    "Or pick a community guide (this line looks like: " +
+                        "${suggestionSet.countries.take(3).joinToString(", ").ifBlank { suggestions.first().label }})",
                     color = EnktelTextDim, fontSize = 12.sp,
                 )
                 Row(

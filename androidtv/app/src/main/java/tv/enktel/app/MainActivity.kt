@@ -961,7 +961,7 @@ private fun MainNav(
                 }
                 is tv.enktel.app.voice.VoiceIntent.RefreshEpg -> {
                     val p = graph.playlists.activeProfile() ?: return@collect
-                    try { graph.epg.refresh(p) } catch (_: Throwable) {}
+                    try { graph.epg.refreshAndAutoFix(p) } catch (_: Throwable) {}
                 }
                 is tv.enktel.app.voice.VoiceIntent.ToggleTheme ->
                     nav.navigate("settings")

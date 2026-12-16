@@ -572,7 +572,7 @@ class EnktelApp : Application(), SingletonImageLoader.Factory {
             val epgEmpty = graph.db.epgDao().count(profile.id) == 0
             if (tv.enktel.app.data.repo.AutoRefresh.due(epgLast, now, interval, epgEmpty)) {
                 runCatching {
-                    graph.epg.refresh(synced)
+                    graph.epg.refreshAndAutoFix(synced)
                     graph.settings.setEpgLastSync(System.currentTimeMillis())
                 }
             }

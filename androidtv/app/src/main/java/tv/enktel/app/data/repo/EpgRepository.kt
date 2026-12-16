@@ -40,24 +40,45 @@ class EpgRepository(
     private suspend fun offsetMin(): Int = settings?.epgOffsetMinNow() ?: 0
 
     /**
-     * Community XMLTV guides to suggest for this line, its own country first.
-     * Read from the channels' tvg-id country codes; see EpgSources.
+     * Community XMLTV guides to suggest for this line, its own countries first,
+     * and the countries that ordering was read from.
+     *
+     * Read from every channel — its tvg-id where it has one, else the country
+     * its name prefix or category names ("AU| …", "|EX-YU| …", "HRVATSKA") —
+     * so a line whose panel gave ids only to its American channels is not
+     * mistaken for an American line. See EpgSources.detectLineCountries.
      */
-    suspend fun epgSourceSuggestions(profileId: Long): List<tv.enktel.app.data.epg.EpgSources.Source> =
+    suspend fun epgSourceSuggestions(profileId: Long): tv.enktel.app.data.epg.EpgSources.Suggestions =
         withContext(Dispatchers.IO) {
-            val ids = db.contentDao().channels(profileId).first().map { it.epgId }
-            tv.enktel.app.data.epg.EpgSources.suggestionsFor(ids)
+            val line = db.contentDao().channels(profileId).first().map {
+                tv.enktel.app.data.epg.EpgSources.LineChannel(it.epgId, it.name, it.categoryName)
+            }
+            tv.enktel.app.data.epg.EpgSources.suggestionsForLine(line)
         }
 
-    /** The XMLTV source for a profile, or null when it has none. */
-    private fun xmltvUrlFor(p: Profile): String? = when {
-        p.kind == "xtream" -> XtreamClient.xmltvUrl(p)
-        p.epgUrl.isNotBlank() -> p.epgUrl
-        else -> null
+    /**
+     * Every XMLTV source for a profile, the panel's own first.
+     *
+     * An Xtream line has its panel's `xmltv.php`; any profile can also have a
+     * supplemental guide (typed into the EPG Finder or picked from its
+     * community list). Both are used: the panel's for the channels it covers,
+     * the supplemental one to fill in the rest. This used to return the panel
+     * URL alone for an Xtream line, so a supplemental guide saved on one was
+     * silently never read.
+     */
+    private fun xmltvUrlsFor(p: Profile): List<String> {
+        val urls = ArrayList<String>(2)
+        if (p.kind == "xtream") urls += XtreamClient.xmltvUrl(p)
+        val extra = p.epgUrl.trim()
+        if (extra.isNotBlank() && extra !in urls) urls += extra
+        return urls
     }
 
     /**
      * What an auto-match run did, for the Finder to report.
+     *
+     * The counts add up: every gapped channel is exactly one of [applied],
+     * [alreadyCorrect], [loose] or [noMatch], and [scannedMissing] is their sum.
      *
      * [noSource] separates "this line has no guide to match against" (an M3U with
      * no supplemental URL) from "the guide had no channels / nothing matched",
@@ -67,6 +88,7 @@ class EpgRepository(
         val applied: Int,
         val scannedMissing: Int,
         val directorySize: Int,
+        /** A sample of the names nothing matched, for the Finder to show. Capped. */
         val stillMissing: List<String>,
         /**
          * Gapped channels whose confident name-match is the id they already
@@ -77,6 +99,12 @@ class EpgRepository(
          */
         val alreadyCorrect: Int = 0,
         val noSource: Boolean = false,
+        /** Gapped channels with only a loose guess (a partial name, the wrong country): shown, not applied. */
+        val loose: Int = 0,
+        /** Gapped channels no guide name came close to. The full count, not the sample's size. */
+        val noMatch: Int = 0,
+        /** Of [applied], how many were matched to another channel on the same line that has a guide. */
+        val fromSiblings: Int = 0,
     )
 
     /**
@@ -89,57 +117,103 @@ class EpgRepository(
      * `<programme>` for it, and that channel needs help just as much as one with
      * a blank id.
      *
-     * Fetches just the guide's `<channel>` directory (not its programmes) and
-     * matches each gapped channel by name. A match is applied only when it is
-     * confident ([EpgIdMatcher] EXACT/STRONG) *and* actually changes the id —
-     * re-stamping a channel with the id it already has fixes nothing and only
-     * hides that the guide has no programmes for it. The caller refreshes the
-     * guide afterwards so programmes land on the newly-assigned ids.
+     * Matched against three directories, best first:
+     *  1. the panel's own guide (`xmltv.php`), its `<channel>` list only;
+     *  2. the profile's supplemental guide, when it has one;
+     *  3. the line's own channels that already show a guide — on a big panel
+     *     "HR: HRT 1 FHD" often has an id while "HR: HRT 1 HD" and
+     *     "|EX-YU| HRT 1 HEVC" do not, and those are the same station.
+     * Each channel's country is read from its name prefix and category so a
+     * same-named station from another country is not applied (EpgIdMatcher).
+     *
+     * A match is applied only when it is confident and actually changes the
+     * id. The caller refreshes the guide afterwards so programmes land on the
+     * newly-assigned ids; a catalogue sync keeps them (ContentRepository
+     * .restoreMatchedEpgIds).
      */
     suspend fun autoFillEpgIds(p: Profile): AutoFillResult = withContext(Dispatchers.IO) {
-        val url = xmltvUrlFor(p)
-            ?: return@withContext AutoFillResult(0, 0, 0, emptyList(), noSource = true)
-        val guide = http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("EPG returned HTTP ${resp.code}")
-            XmltvParser.parseChannels(gunzipIfNeeded(resp.body.byteStream()))
+        val urls = xmltvUrlsFor(p)
+        if (urls.isEmpty()) return@withContext AutoFillResult(0, 0, 0, emptyList(), noSource = true)
+        // Each source best-effort, but not silently: when none answers at all,
+        // that is an error worth showing, not "nothing matched".
+        val failures = ArrayList<Throwable>()
+        val guide = ArrayList<XmltvParser.GuideChannel>()
+        for (url in urls) {
+            runCatching {
+                http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IOException("EPG returned HTTP ${resp.code}")
+                    XmltvParser.parseChannels(gunzipIfNeeded(resp.body.byteStream()))
+                }
+            }.onSuccess { guide += it }.onFailure { failures += it }
         }
-        if (guide.isEmpty()) return@withContext AutoFillResult(0, 0, 0, emptyList())
+        if (guide.isEmpty() && failures.size == urls.size) throw failures.first()
 
-        val index = EpgIdMatcher.buildIndex(guide)
         val channels = db.contentDao().channels(p.id).first()
 
         // Which ids actually carry programmes right now — the same test the
         // coverage card uses, so "gapped" here and "missing EPG" there agree.
-        val now = System.currentTimeMillis()
-        val to = now + TimeUnit.DAYS.toMillis(1)
-        val activeIds = channels.asSequence()
-            .mapNotNull { it.epgId.takeIf { s -> s.isNotBlank() } }.distinct().toList()
-        val covered: Set<String> = if (activeIds.isEmpty()) emptySet() else {
-            activeIds.chunked(400).flatMap { chunk ->
-                epg.windowMany(p.id, chunk, now, to).asSequence().map { it.epgId }.distinct().toList()
-            }.toSet()
-        }
+        val covered = coveredIds(p.id, channels)
+        val guideIds = guide.mapTo(HashSet()) { it.id }
+        // The line's own working channels, as one more directory.
+        val siblings = channels.asSequence()
+            .filter { it.epgId.isNotBlank() && it.epgId in covered }
+            .map { XmltvParser.GuideChannel(it.epgId, listOf(it.name)) }
+            .toList()
+        if (guide.isEmpty() && siblings.isEmpty()) return@withContext AutoFillResult(0, 0, 0, emptyList())
+
+        val index = EpgIdMatcher.buildIndex(guide + siblings)
         val gapped = channels.filter { it.epgId.isBlank() || it.epgId !in covered }
 
         val updates = ArrayList<tv.enktel.app.data.db.Channel>()
         val stillMissing = ArrayList<String>()
         var alreadyCorrect = 0
+        var loose = 0
+        var noMatch = 0
+        var fromSiblings = 0
         for (ch in gapped) {
-            val m = EpgIdMatcher.match(ch.name, index)
+            val hints = tv.enktel.app.data.epg.ChannelCountry.hints(ch.name, ch.categoryName)
+            val m = EpgIdMatcher.match(ch.name, index, countryHints = hints, preferred = covered)
             when {
-                m == null || !m.confident -> stillMissing += ch.name
+                m == null -> {
+                    noMatch++
+                    if (stillMissing.size < MISSING_SAMPLE) stillMissing += ch.name
+                }
+                !m.confident -> loose++
                 m.epgId == ch.epgId -> alreadyCorrect++
-                else -> updates += ch.copy(epgId = m.epgId)
+                else -> {
+                    updates += ch.copy(epgId = m.epgId)
+                    if (m.epgId !in guideIds) fromSiblings++
+                }
             }
         }
-        if (updates.isNotEmpty()) db.contentDao().upsertChannels(updates)
+        updates.chunked(500).forEach { db.contentDao().upsertChannels(it) }
         AutoFillResult(
             applied = updates.size,
             scannedMissing = gapped.size,
-            directorySize = guide.size,
-            stillMissing = stillMissing.take(60),
+            directorySize = index.size,
+            stillMissing = stillMissing,
             alreadyCorrect = alreadyCorrect,
+            loose = loose,
+            noMatch = noMatch,
+            fromSiblings = fromSiblings,
         )
+    }
+
+    /** Ids among [channels]' that have a programme in the next day. */
+    private suspend fun coveredIds(profileId: Long, channels: List<tv.enktel.app.data.db.Channel>): Set<String> {
+        val now = System.currentTimeMillis()
+        val to = now + TimeUnit.DAYS.toMillis(1)
+        val activeIds = channels.asSequence()
+            .mapNotNull { it.epgId.takeIf { s -> s.isNotBlank() } }.distinct().toList()
+        if (activeIds.isEmpty()) return emptySet()
+        return activeIds.chunked(400).flatMap { chunk ->
+            epg.windowMany(profileId, chunk, now, to).asSequence().map { it.epgId }.distinct().toList()
+        }.toSet()
+    }
+
+    private companion object {
+        /** How many unmatched names the Finder is given to show. */
+        const val MISSING_SAMPLE = 60
     }
 
     /** What a guide sync did, when it also repaired tvg-ids along the way. */
@@ -169,7 +243,8 @@ class EpgRepository(
     }
 
     suspend fun refresh(p: Profile): Int = withContext(Dispatchers.IO) {
-        val url = xmltvUrlFor(p) ?: return@withContext 0
+        val urls = xmltvUrlsFor(p)
+        if (urls.isEmpty()) return@withContext 0
         val wanted = db.contentDao().channels(p.id).first()
             .mapNotNull { it.epgId.takeIf { id -> id.isNotBlank() } }
             .toHashSet()
@@ -178,32 +253,44 @@ class EpgRepository(
         val from = now - TimeUnit.DAYS.toMillis(8)
         val to = now + TimeUnit.DAYS.toMillis(8)
 
-        val req = Request.Builder().url(url).build()
-        val total = http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("EPG returned HTTP ${resp.code}")
-            val raw = resp.body.byteStream()
-            val stream = gunzipIfNeeded(raw)
-            // Clear on the first batch, not before the parse.
-            //
-            // This used to wipe the guide the moment the response headers
-            // looked right, so a panel that 200s and then dies mid-body — or
-            // serves gzip that turns out to be an error page — left the
-            // viewer with no guide at all until the next successful fetch.
-            // That was survivable while the only refresh was a button someone
-            // chose to press. It is not now the app refreshes on launch: a
-            // flaky panel would blank the guide every time the app opened.
-            //
-            // Deferring it costs one boolean and means a failed refresh
-            // leaves yesterday's guide in place, which is worth a great deal
-            // more than an empty one.
-            var cleared = false
-            XmltvParser.parse(stream, p.id, wanted, from, to) { batch ->
-                if (!cleared) {
-                    epg.clear(p.id)
-                    cleared = true
+        // Clear on the first batch, not before the parse.
+        //
+        // This used to wipe the guide the moment the response headers looked
+        // right, so a panel that 200s and then dies mid-body — or serves gzip
+        // that turns out to be an error page — left the viewer with no guide
+        // at all until the next successful fetch. That was survivable while
+        // the only refresh was a button someone chose to press. It is not now
+        // the app refreshes on launch: a flaky panel would blank the guide
+        // every time the app opened.
+        //
+        // Deferring it costs one boolean and means a failed refresh leaves
+        // yesterday's guide in place, which is worth a great deal more than an
+        // empty one. Shared across sources, so the second never wipes the first.
+        var cleared = false
+        // Ids a source has already filled. A later source only fills the rest,
+        // so a channel both guides carry is not listed twice over.
+        val filled = HashSet<String>()
+        var total = 0
+        urls.forEachIndexed { i, url ->
+            val want = if (i == 0) wanted else wanted.filterTo(HashSet()) { it !in filled }
+            if (want.isEmpty()) return@forEachIndexed
+            val result = runCatching {
+                http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IOException("EPG returned HTTP ${resp.code}")
+                    XmltvParser.parse(gunzipIfNeeded(resp.body.byteStream()), p.id, want, from, to) { batch ->
+                        if (!cleared) {
+                            epg.clear(p.id)
+                            cleared = true
+                        }
+                        batch.forEach { filled += it.epgId }
+                        epg.insertAll(batch)
+                    }
                 }
-                epg.insertAll(batch)
             }
+            // The first source is the line's own guide: when it fails, keep
+            // yesterday's rather than replace it with a supplement alone. A
+            // supplement that fails costs only what it would have added.
+            if (i == 0) total += result.getOrThrow() else total += result.getOrDefault(0)
         }
         epg.prune(now - TimeUnit.DAYS.toMillis(9))
         total
@@ -248,24 +335,13 @@ class EpgRepository(
     suspend fun coverage(profileId: Long, limit: Int = 60): Coverage = withContext(Dispatchers.IO) {
         val channels = db.contentDao().channels(profileId).first()
         val total = channels.size
-        val now = System.currentTimeMillis()
-        val to = now + TimeUnit.DAYS.toMillis(1)
         // The epg table is indexed by epgId; ask for the distinct ids
         // that have any programme crossing the next 24 h window, then
         // compare against the channels' declared epgIds. A channel with
         // a blank epgId is unambiguously missing. One with an id that
         // doesn't appear in the window is either stale or unmatched by
         // the XMLTV feed.
-        val activeIds = channels.asSequence()
-            .mapNotNull { it.epgId.takeIf { s -> s.isNotBlank() } }
-            .distinct()
-            .toList()
-        val covered: Set<String> = if (activeIds.isEmpty()) emptySet() else {
-            activeIds.chunked(400).flatMap { chunk ->
-                epg.windowMany(profileId, chunk, now, to).asSequence()
-                    .map { it.epgId }.distinct().toList()
-            }.toSet()
-        }
+        val covered = coveredIds(profileId, channels)
         val missing = channels.asSequence()
             .filter { it.epgId.isBlank() || it.epgId !in covered }
             .take(limit)
@@ -278,7 +354,10 @@ class EpgRepository(
             .toList()
         Coverage(
             totalChannels = total,
-            channelsWithEpg = covered.size,
+            // Channels, not ids: several channels share one id (the HD, FHD
+            // and backup feeds of a station), and the headline reads
+            // "N / total channels", so both sides must count the same thing.
+            channelsWithEpg = channels.count { it.epgId.isNotBlank() && it.epgId in covered },
             horizonMs = epg.horizonMs(profileId) ?: 0L,
             missing = missing,
         )
