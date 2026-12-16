@@ -111,4 +111,44 @@ object EpgSources {
 
     /** Convenience: detect from [epgIds] and rank in one step. */
     fun suggestionsFor(epgIds: Collection<String>): List<Source> = rank(detectCountries(epgIds))
+
+    /** What the Finder needs of a channel to tell which country it is from. */
+    data class LineChannel(val epgId: String, val name: String, val category: String)
+
+    /** The guides to offer, and the countries (by label) they were ordered by. */
+    data class Suggestions(val sources: List<Source>, val countries: List<String>)
+
+    /**
+     * The countries a whole line covers, most channels first.
+     *
+     * Each channel counts once, for the country its tvg-id ends in when it has
+     * one, otherwise for what its name prefix and category say
+     * ([ChannelCountry.hints]). The tvg-ids alone were the old reading, and on a
+     * panel that gives ids to only a tenth of its channels — usually the
+     * American ones — it called a Balkan and Australian line "United States".
+     * A region like "EX-YU" counts toward each of its countries.
+     */
+    fun detectLineCountries(channels: Collection<LineChannel>): List<String> {
+        val freq = HashMap<String, Int>()
+        // Category hints are the same for thousands of channels; read each once.
+        val catHints = HashMap<String, Set<String>>()
+        for (ch in channels) {
+            val fromId = ChannelCountry.fromEpgId(ch.epgId)
+            val ccs: Collection<String> = if (fromId != null) listOf(fromId) else {
+                val own = ChannelCountry.hints(ch.name)
+                own.ifEmpty { catHints.getOrPut(ch.category) { ChannelCountry.hints("", ch.category) } }
+            }
+            for (cc in ccs) if (cc in KNOWN_CC) freq[cc] = (freq[cc] ?: 0) + 1
+        }
+        return freq.entries.sortedByDescending { it.value }.map { it.key }
+    }
+
+    /** Detect from the whole line and rank, keeping the countries for the label. */
+    fun suggestionsForLine(channels: Collection<LineChannel>): Suggestions {
+        val detected = detectLineCountries(channels)
+        return Suggestions(rank(detected), detected.mapNotNull { labelFor(it) })
+    }
+
+    /** A country's name as the catalogue lists it: "us" → "United States". */
+    fun labelFor(cc: String): String? = ALL.firstOrNull { it.cc == cc }?.label
 }

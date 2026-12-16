@@ -585,3 +585,18 @@ data class TitleKey(
     val name: String,
 )
 
+
+/**
+ * A channel's guide id, kept across a catalogue sync.
+ *
+ * Most Xtream panels send most live channels with no `epg_channel_id`, and the
+ * EPG Finder's matcher fills those in on the device. A sync wipes the channel
+ * table and re-inserts it from the panel, which would put every one of those
+ * matches back to blank until the next match ran. See
+ * `ContentDao.channelEpgCarryOver`.
+ */
+data class ChannelEpgCarryOver(
+    val key: String,
+    val name: String,
+    val epgId: String,
+)

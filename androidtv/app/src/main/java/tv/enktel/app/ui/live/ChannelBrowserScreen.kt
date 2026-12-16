@@ -253,7 +253,7 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
             scope.launch {
                 try {
                     graph.content.refreshAll(p)
-                    runCatching { graph.epg.refresh(graph.playlists.byId(p.id) ?: p) }
+                    runCatching { graph.epg.refreshAndAutoFix(graph.playlists.byId(p.id) ?: p) }
                     runCatching { ChannelStatus.watch(graph, p, channels.take(ChannelStatus.MAX_WATCHED)) }
                 } catch (ce: kotlinx.coroutines.CancellationException) {
                     throw ce

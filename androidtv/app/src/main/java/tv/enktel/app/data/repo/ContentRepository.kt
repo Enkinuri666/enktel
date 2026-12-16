@@ -11,6 +11,7 @@ import tv.enktel.app.data.bool
 import tv.enktel.app.data.db.AppDatabase
 import tv.enktel.app.data.db.Category
 import tv.enktel.app.data.db.Channel
+import tv.enktel.app.data.db.ChannelEpgCarryOver
 import tv.enktel.app.data.db.Favorite
 import tv.enktel.app.data.db.Movie
 import tv.enktel.app.data.db.MovieFts
@@ -18,6 +19,7 @@ import tv.enktel.app.data.db.Profile
 import tv.enktel.app.data.db.Series
 import tv.enktel.app.data.db.SeriesFts
 import tv.enktel.app.data.db.WatchProgress
+import tv.enktel.app.data.epg.EpgIds
 import tv.enktel.app.data.double
 import tv.enktel.app.data.get
 import tv.enktel.app.data.int
@@ -408,6 +410,9 @@ class ContentRepository(
 
     /** Full catalogue sync for a profile. Returns human-readable summary. */
     suspend fun refreshAll(p: Profile): String = withContext(Dispatchers.IO) {
+        // Read before the wipe: the guide ids the EPG Finder matched on this
+        // device, which the panel does not know about and will send as blank.
+        val keptEpg = runCatching { content.channelEpgCarryOver(p.id) }.getOrDefault(emptyList())
         val summary = if (p.kind == "xtream") refreshXtream(p) else refreshM3u(p)
         // Imported files are folded in *after* the profile's own catalogue,
         // because a sync begins by clearing the profile's rows. Anything
@@ -418,7 +423,38 @@ class ContentRepository(
         // Same ordering rule, same reason: the free film library is written
         // after the profile's own catalogue has been cleared and rebuilt.
         val films = applyFreeVod(p)
+        // Last, so it covers the profile's own channels and its imports alike.
+        runCatching { restoreMatchedEpgIds(p, keptEpg) }
         listOf(summary, added, films).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+
+    /**
+     * Put back the guide ids a sync's wipe took away.
+     *
+     * Most Xtream panels send most live channels with no `epg_channel_id`; the
+     * EPG Finder's matcher (run by hand and after every guide refresh) fills
+     * them in on the device. A sync clears the channel table and re-inserts it
+     * from the panel, so without this every one of those matches went back to
+     * blank — and the guide with it — until the next match happened to run.
+     *
+     * Only a channel the panel still sends *blank* gets its old id back: an id
+     * the panel itself now supplies always wins. Matched by row key on an
+     * Xtream line, where the key is the panel's stream id and stable; by name
+     * otherwise, because an M3U row key is its position in the file.
+     */
+    private suspend fun restoreMatchedEpgIds(p: Profile, kept: List<ChannelEpgCarryOver>) {
+        // A placeholder kept from a sync before EpgIds existed is not a match.
+        val usable = kept.filter { EpgIds.clean(it.epgId).isNotEmpty() }
+        if (usable.isEmpty()) return
+        val byKey = if (p.kind == "xtream") usable.associate { it.key to it.epgId } else emptyMap()
+        val byName = HashMap<String, String>(usable.size)
+        for (k in usable) if (k.name !in byName) byName[k.name] = k.epgId
+        val restored = content.channels(p.id).first().mapNotNull { ch ->
+            if (ch.epgId.isNotBlank()) return@mapNotNull null
+            val id = byKey[ch.key] ?: byName[ch.name] ?: return@mapNotNull null
+            ch.copy(epgId = id)
+        }
+        restored.chunked(500).forEach { content.upsertChannels(it) }
     }
 
     /**
@@ -534,7 +570,7 @@ class ContentRepository(
                     num = if (e.chno > 0 && usedNumbers.add(e.chno)) e.chno else 0,
                     logo = e.logo,
                     categoryId = category, categoryName = category,
-                    epgId = e.tvgId, url = e.url,
+                    epgId = EpgIds.clean(e.tvgId), url = e.url,
                     hasArchive = e.catchupDays > 0, archiveDays = e.catchupDays,
                     catchupType = e.catchupType, catchupSource = e.catchupSource,
                     sortIdx = ++sortIdx,
@@ -590,7 +626,7 @@ class ContentRepository(
                 logo = e.str("stream_icon").orEmpty(),
                 categoryId = catId,
                 categoryName = catNames["live:$catId"].orEmpty(),
-                epgId = e.str("epg_channel_id").orEmpty(),
+                epgId = EpgIds.clean(e.str("epg_channel_id")),
                 hasArchive = e.bool("tv_archive") || (e.int("tv_archive") ?: 0) > 0,
                 archiveDays = e.int("tv_archive_duration") ?: 0,
                 sortIdx = i,
@@ -797,7 +833,7 @@ class ContentRepository(
                     key = "${p.id}:${i + 1}", profileId = p.id, streamId = (i + 1).toLong(),
                     name = e.name, num = e.chno, logo = e.logo,
                     categoryId = e.group, categoryName = e.group,
-                    epgId = e.tvgId, url = e.url,
+                    epgId = EpgIds.clean(e.tvgId), url = e.url,
                     hasArchive = e.catchupDays > 0, archiveDays = e.catchupDays,
                     catchupType = e.catchupType, catchupSource = e.catchupSource,
                     sortIdx = liveIdx,

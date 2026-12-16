@@ -200,6 +200,10 @@ interface ContentDao {
     @Query("SELECT `key`, firstSeenAt, imdbId, imdbRating, imdbVotes, name, providerName FROM series WHERE profileId = :profileId")
     suspend fun seriesCarryOver(profileId: Long): List<CarryOver>
 
+    /** Every live channel that has a guide id, for a sync to carry across its wipe. */
+    @Query("SELECT `key`, name, epgId FROM channels WHERE profileId = :profileId AND epgId != ''")
+    suspend fun channelEpgCarryOver(profileId: Long): List<ChannelEpgCarryOver>
+
     // ---- narrow reads ---------------------------------------------------
     //
     // Each of these replaces a place that collected `movies(profileId)` or
