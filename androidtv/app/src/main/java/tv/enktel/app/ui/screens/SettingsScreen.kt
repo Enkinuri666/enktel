@@ -1156,7 +1156,7 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
                 FocusButton("Check", onClick = {
                     scope.launch {
                         epgSvcStatus = "Checking…"
-                        val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             tv.enktel.app.data.epg.EpgServiceClient(
                                 http = graph.http,
                                 baseUrl = newEpgBase,
