@@ -1117,6 +1117,97 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
             color = EnktelTextDim, fontSize = 13.sp,
         )
 
+        Spacer(Modifier.height(10.dp))
+        SettingsGroupTitle("Programme guide (EPG Service)")
+        val epgSvcToken by graph.settings.epgServiceToken.collectAsStateWithLifecycle(initialValue = "")
+        val epgSvcBase by graph.settings.epgServiceBaseUrl.collectAsStateWithLifecycle(initialValue = "")
+        val epgSvcOn by graph.settings.epgServiceEnabled.collectAsStateWithLifecycle(initialValue = true)
+        var newEpgSvc by remember { mutableStateOf(epgSvcToken) }
+        var newEpgBase by remember { mutableStateOf(epgSvcBase) }
+        var epgSvcStatus by remember { mutableStateOf("") }
+        androidx.compose.runtime.LaunchedEffect(epgSvcToken) { if (newEpgSvc.isBlank()) newEpgSvc = epgSvcToken }
+        androidx.compose.runtime.LaunchedEffect(epgSvcBase) { if (newEpgBase.isBlank()) newEpgBase = epgSvcBase }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f).widthIn(max = 360.dp)) {
+                tv.enktel.app.ui.components.TvTextField(
+                    newEpgSvc, { newEpgSvc = it }, "EPG Service API token", password = true,
+                )
+            }
+            FocusButton("Save", onClick = {
+                scope.launch {
+                    graph.settings.setEpgServiceToken(newEpgSvc)
+                    graph.settings.setEpgServiceBaseUrl(newEpgBase)
+                    // Cleared so the next guide refresh runs a pass straight
+                    // away rather than waiting out the throttle from whatever
+                    // the previous token managed.
+                    graph.settings.setEpgServiceLastRun(0L)
+                    epgSvcStatus = if (newEpgSvc.isBlank()) {
+                        "EPG Service disabled"
+                    } else {
+                        "Token saved — the guide will use it on the next refresh"
+                    }
+                }
+            })
+            if (epgSvcToken.isNotBlank() || newEpgSvc.isNotBlank()) {
+                FocusButton("Check", onClick = {
+                    scope.launch {
+                        epgSvcStatus = "Checking…"
+                        val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            tv.enktel.app.data.epg.EpgServiceClient(
+                                http = graph.http,
+                                baseUrl = newEpgBase,
+                                token = newEpgSvc,
+                            ).check()
+                        }
+                        epgSvcStatus = result.fold(
+                            onSuccess = { n ->
+                                // The count is the point. An account covering a
+                                // handful of channels looks identical to a broken
+                                // one once the guide is on screen, so say plainly
+                                // how much it reaches.
+                                if (n == 0) {
+                                    "Token works, but the account reaches no channels"
+                                } else {
+                                    "Token works — $n channel${if (n == 1) "" else "s"} available"
+                                }
+                            },
+                            onFailure = { e ->
+                                (e as? tv.enktel.app.data.epg.EpgServiceClient.Failure)
+                                    ?.let { tv.enktel.app.data.epg.EpgService.messageFor(it.problem) }
+                                    ?: "Could not reach EPG Service"
+                            },
+                        )
+                    }
+                })
+            }
+        }
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().widthIn(max = 480.dp)) {
+            tv.enktel.app.ui.components.TvTextField(
+                newEpgBase, { newEpgBase = it }, "Base URL (blank = ${tv.enktel.app.data.epg.EpgService.DEFAULT_BASE_URL})",
+            )
+        }
+        if (epgSvcStatus.isNotBlank()) {
+            Text(epgSvcStatus, color = EnktelTextDim, fontSize = 13.sp)
+        }
+        if (epgSvcToken.isNotBlank()) {
+            FocusButton(
+                "Use EPG Service: ${if (epgSvcOn) "ON" else "off"}",
+                accent = epgSvcOn,
+                onClick = { scope.launch { graph.settings.setEpgServiceEnabled(!epgSvcOn) } },
+            )
+        }
+        Text(
+            "A paid XMLTV guide used only where your line's own EPG has gaps — your line always " +
+                "wins, and nothing is replaced. Matching is by channel name, including Cyrillic " +
+                "names written in Latin letters. The guide is fetched per channel, so a pass is " +
+                "capped and runs at most every few hours.",
+            color = EnktelTextDim, fontSize = 13.sp,
+        )
+
         }
         if (category == "Parental") {
         Spacer(Modifier.height(10.dp))
