@@ -12,6 +12,8 @@ import tv.enktel.app.data.db.Profile
 import tv.enktel.app.data.xtream.XtreamClient
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import tv.enktel.app.data.epg.EpgService
+import tv.enktel.app.data.epg.EpgServiceClient
 import tv.enktel.app.data.epg.XmltvParser
 
 data class NowNext(val now: EpgProgram?, val next: EpgProgram?)
@@ -244,10 +246,16 @@ class EpgRepository(
 
     suspend fun refresh(p: Profile): Int = withContext(Dispatchers.IO) {
         val urls = xmltvUrlsFor(p)
-        if (urls.isEmpty()) return@withContext 0
-        val wanted = db.contentDao().channels(p.id).first()
+        // Read once and kept: the EPG Service pass needs the display names as
+        // well as the ids, because the service is matched on name.
+        val channels = db.contentDao().channels(p.id).first()
+        val wanted = channels
             .mapNotNull { it.epgId.takeIf { id -> id.isNotBlank() } }
             .toHashSet()
+        // No longer "no XMLTV URL means no guide": a line can have no guide of
+        // its own and still be covered by EPG Service, which is exactly the
+        // case the integration exists for.
+        if (urls.isEmpty() && !epgServiceReady()) return@withContext 0
 
         val now = System.currentTimeMillis()
         val from = now - TimeUnit.DAYS.toMillis(8)
@@ -267,10 +275,21 @@ class EpgRepository(
         // yesterday's guide in place, which is worth a great deal more than an
         // empty one. Shared across sources, so the second never wipes the first.
         var cleared = false
+        // Hoisted so the EPG Service pass clears on its first batch too. Both
+        // passes must share one flag: whichever produces data first wipes the
+        // old guide, and the other must not wipe what the first just wrote.
+        val clearOnce: suspend () -> Unit = {
+            if (!cleared) {
+                epg.clear(p.id)
+                cleared = true
+            }
+        }
         // Ids a source has already filled. A later source only fills the rest,
         // so a channel both guides carry is not listed twice over.
         val filled = HashSet<String>()
         var total = 0
+        /** The line's own guide's failure, raised only if nothing loads at all. */
+        var primaryError: Throwable? = null
         urls.forEachIndexed { i, url ->
             val want = if (i == 0) wanted else wanted.filterTo(HashSet()) { it !in filled }
             if (want.isEmpty()) return@forEachIndexed
@@ -278,10 +297,7 @@ class EpgRepository(
                 http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
                     if (!resp.isSuccessful) throw IOException("EPG returned HTTP ${resp.code}")
                     XmltvParser.parse(gunzipIfNeeded(resp.body.byteStream()), p.id, want, from, to) { batch ->
-                        if (!cleared) {
-                            epg.clear(p.id)
-                            cleared = true
-                        }
+                        clearOnce()
                         batch.forEach { filled += it.epgId }
                         epg.insertAll(batch)
                     }
@@ -290,10 +306,136 @@ class EpgRepository(
             // The first source is the line's own guide: when it fails, keep
             // yesterday's rather than replace it with a supplement alone. A
             // supplement that fails costs only what it would have added.
-            if (i == 0) total += result.getOrThrow() else total += result.getOrDefault(0)
+            //
+            // The failure is held rather than thrown here so the EPG Service
+            // pass below still runs. A panel that stops serving XMLTV is the
+            // very moment a paid supplement earns its keep, and throwing on
+            // the spot meant the supplement was never reached. It is still
+            // raised if nothing at all was loaded, so a wholly failed refresh
+            // is still an error rather than a silent zero.
+            if (i == 0) {
+                result.exceptionOrNull()?.let { primaryError = it }
+                total += result.getOrDefault(0)
+            } else {
+                total += result.getOrDefault(0)
+            }
         }
+
+        total += fillFromEpgService(
+            p = p,
+            channels = channels,
+            wanted = wanted,
+            filled = filled,
+            from = from,
+            to = to,
+            clearOnce = clearOnce,
+        )
+
+        primaryError?.let { if (total == 0) throw it }
         epg.prune(now - TimeUnit.DAYS.toMillis(9))
         total
+    }
+
+    /** Whether EPG Service is configured and switched on. */
+    private suspend fun epgServiceReady(): Boolean {
+        val st = settings ?: return false
+        return st.epgServiceEnabledNow() && EpgService.isConfigured(st.epgServiceTokenNow())
+    }
+
+    /**
+     * Fill whatever guide gaps are left from EPG Service.
+     *
+     * Runs last, and only for ids no earlier source covered, so the line's own
+     * guide always wins and the paid service is spent on the channels that
+     * actually need it. Returns the number of programmes inserted.
+     *
+     * Three things make this different from the XMLTV sources above, and all
+     * three are why it is a separate pass rather than another URL in the list:
+     *
+     * - It is one request per channel per week, not one file, so it is capped
+     *   ([EpgService.MAX_CHANNELS_PER_PASS]) and throttled
+     *   ([EpgService.MIN_REFRESH_INTERVAL_MS]).
+     * - Its channel ids are its own ("000000050"), so every programme is filed
+     *   under the line's id instead before it is stored.
+     * - A week it has not published yet answers 404, which is ordinary and
+     *   must not stop the channel, let alone the pass.
+     *
+     * Never throws: a supplement that fails costs only what it would have
+     * added, and the guide the viewer already has must survive it.
+     */
+    private suspend fun fillFromEpgService(
+        p: Profile,
+        channels: List<tv.enktel.app.data.db.Channel>,
+        wanted: Set<String>,
+        filled: MutableSet<String>,
+        from: Long,
+        to: Long,
+        clearOnce: suspend () -> Unit,
+    ): Int {
+        val st = settings ?: return 0
+        if (!epgServiceReady()) return 0
+
+        val now = System.currentTimeMillis()
+        val sinceLast = now - st.epgServiceLastRunNow()
+        // Throttled only when there is already a guide to fall back on. A
+        // first run, or a line whose guide is empty, is worth the requests
+        // however recently the last pass ran.
+        if (sinceLast in 0 until EpgService.MIN_REFRESH_INTERVAL_MS && epg.count(p.id) > 0) return 0
+
+        // The gaps, in the line's own order, so the cap keeps the channels
+        // nearest the top of the list the viewer scrolls.
+        val candidates = channels
+            .filter { it.epgId.isNotBlank() && it.epgId in wanted && it.epgId !in filled }
+            .map { it.epgId to it.name }
+        if (candidates.isEmpty()) return 0
+
+        val client = EpgServiceClient(
+            http = http,
+            baseUrl = st.epgServiceBaseUrlNow(),
+            token = st.epgServiceTokenNow(),
+        )
+
+        val index = runCatching { client.index() }.getOrElse { return 0 }
+        if (index.isEmpty()) return 0
+
+        val mappings = EpgServiceMap.map(candidates, index, limit = EpgService.MAX_CHANNELS_PER_PASS)
+        if (mappings.isEmpty()) return 0
+
+        val weeks = EpgService.weeksCovering(now, daysBack = 8, daysAhead = 8)
+        var total = 0
+        for (m in mappings) {
+            for (week in weeks) {
+                val outcome = runCatching {
+                    client.schedule(m.serviceId, week) { stream ->
+                        // Parsed with the service's own id as the wanted set,
+                        // then re-filed under the line's id: the rest of the
+                        // app looks programmes up by the line's epgId and
+                        // knows nothing about this service.
+                        total += XmltvParser.parse(
+                            stream, p.id, setOf(m.serviceId), from, to,
+                        ) { batch ->
+                            clearOnce()
+                            val remapped = batch.map { it.copy(epgId = m.epgId) }
+                            filled += m.epgId
+                            epg.insertAll(remapped)
+                        }
+                    }
+                }
+                val problem = outcome.getOrNull()
+                if (outcome.isFailure) {
+                    // A dropped connection on one week; try the next.
+                    continue
+                }
+                if (problem != null) {
+                    EpgServiceClient.logProblem(m.serviceId, week, problem)
+                    // A bad token fails identically for every channel, so one
+                    // is enough to know the rest are wasted requests.
+                    if (EpgService.isFatal(problem)) return total
+                }
+            }
+        }
+        st.setEpgServiceLastRun(now)
+        return total
     }
 
 

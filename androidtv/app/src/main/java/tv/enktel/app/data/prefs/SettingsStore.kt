@@ -325,6 +325,28 @@ class SettingsStore(private val context: Context) {
      * and then normal staleness resumes.
      */
     private val TITLE_PASS = intPreferencesKey("title_pass_version")
+
+    // ── EPG Service (api.epgservice.ru) ────────────────────────────────
+    //
+    // A paid XMLTV guide, used as a supplement behind the line's own EPG. The
+    // token is the whole configuration — the service has no anonymous tier —
+    // and it lives here, in the viewer's own DataStore, for the same reason
+    // the TMDB key does: a credential compiled into the APK is readable by
+    // anyone who unzips it.
+    private val EPG_SERVICE_TOKEN = stringPreferencesKey("epg_service_token")
+    private val EPG_SERVICE_BASE_URL = stringPreferencesKey("epg_service_base_url")
+    private val EPG_SERVICE_ENABLED = booleanPreferencesKey("epg_service_enabled")
+
+    /**
+     * When the last EPG Service pass finished, so launching twice in an
+     * evening does not fetch every channel twice.
+     *
+     * One value rather than one per profile: the pass runs for whichever
+     * profile is being refreshed, and the throttle exists to bound request
+     * volume, which is a property of the token — shared across profiles —
+     * rather than of the line.
+     */
+    private val EPG_SERVICE_LAST_RUN = longPreferencesKey("epg_service_last_run_ms")
     private val LIVE_ASPECT_MODE = stringPreferencesKey("live_aspect_mode")
     private val VOD_ASPECT_MODE = stringPreferencesKey("vod_aspect_mode")
 
@@ -668,6 +690,25 @@ class SettingsStore(private val context: Context) {
 
     suspend fun titlePassNow(): Int = context.dataStore.data.map { it[TITLE_PASS] ?: 0 }.first()
     suspend fun setTitlePass(v: Int) = context.dataStore.edit { it[TITLE_PASS] = v }
+
+    val epgServiceToken: Flow<String> = context.dataStore.data.map { it[EPG_SERVICE_TOKEN].orEmpty() }
+    suspend fun epgServiceTokenNow(): String = epgServiceToken.first()
+    suspend fun setEpgServiceToken(v: String) =
+        context.dataStore.edit { it[EPG_SERVICE_TOKEN] = v.trim() }
+
+    val epgServiceBaseUrl: Flow<String> = context.dataStore.data.map { it[EPG_SERVICE_BASE_URL].orEmpty() }
+    suspend fun epgServiceBaseUrlNow(): String = epgServiceBaseUrl.first()
+    suspend fun setEpgServiceBaseUrl(v: String) =
+        context.dataStore.edit { it[EPG_SERVICE_BASE_URL] = v.trim() }
+
+    /** On by default: a token is only ever present because someone pasted one. */
+    val epgServiceEnabled: Flow<Boolean> = context.dataStore.data.map { it[EPG_SERVICE_ENABLED] ?: true }
+    suspend fun epgServiceEnabledNow(): Boolean = epgServiceEnabled.first()
+    suspend fun setEpgServiceEnabled(v: Boolean) =
+        context.dataStore.edit { it[EPG_SERVICE_ENABLED] = v }
+
+    suspend fun epgServiceLastRunNow(): Long = context.dataStore.data.map { it[EPG_SERVICE_LAST_RUN] ?: 0L }.first()
+    suspend fun setEpgServiceLastRun(v: Long) = context.dataStore.edit { it[EPG_SERVICE_LAST_RUN] = v }
 
     // The video Fit/Stretch/Zoom choice, remembered so it does not reset to Fit
     // every time a channel or title opens. Kept per-surface: SD live channels
