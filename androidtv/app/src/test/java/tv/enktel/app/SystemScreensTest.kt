@@ -36,6 +36,11 @@ import java.io.File
  * seconds later; when it has already run out, `startForeground` throws inside
  * `onStartCommand`. Neither was handled anywhere.
  *
+ * The fourth, `BackgroundPlaybackService`, is `mediaPlayback` and a Media3
+ * `MediaSessionService`. Media3 calls `startForeground` itself and catches the
+ * refusal, so instead of `Foreground.enter()` it has to listen for that
+ * refusal; it still overrides `onTimeout`.
+ *
  * Both mistakes are invisible on a developer's desk — the device has a picker,
  * and nobody records for six hours while testing — so the last two cases here
  * read the sources and fail the build on the next one.
@@ -126,7 +131,13 @@ class SystemScreensTest {
                 problems += "${file.name}: calls startForeground() directly — it throws when Android " +
                     "refuses; use Foreground.enter() and handle a false"
             }
-            if (!code.contains("Foreground.enter(")) {
+            if (Regex("""\bMediaSessionService\(\)""").containsMatchIn(code)) {
+                // Media3 enters the foreground for it and reports a refusal to the listener.
+                if (!code.contains("onForegroundServiceStartNotAllowedException")) {
+                    problems += "${file.name}: a MediaSessionService that does not listen for " +
+                        "onForegroundServiceStartNotAllowedException"
+                }
+            } else if (!code.contains("Foreground.enter(")) {
                 problems += "${file.name}: never enters the foreground through Foreground.enter()"
             }
             if (!Regex("""override\s+fun\s+onTimeout\(\s*\w+:\s*Int,\s*\w+:\s*Int\s*\)""").containsMatchIn(code)) {

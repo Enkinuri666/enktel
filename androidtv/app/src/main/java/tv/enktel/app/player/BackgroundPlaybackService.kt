@@ -44,7 +44,27 @@ class BackgroundPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         running = this
+        setListener(object : MediaSessionService.Listener {
+            override fun onForegroundServiceStartNotAllowedException() {
+                // Android would not let playback into the foreground (the app
+                // was no longer on screen, or a device policy said no). Media3
+                // has already caught the exception, so this is only a record:
+                // playback carries on while the app is visible and ends on
+                // leaving it, as it does with the setting off.
+                android.util.Log.w("BackgroundPlayback", "Android refused the playback foreground service")
+            }
+        })
         current?.let { runCatching { addSession(it) } }
+    }
+
+    /**
+     * `mediaPlayback` has no time allowance today, unlike the app's `dataSync`
+     * services, but if Android ever ends it this pauses and stops rather than
+     * have the app killed a few seconds later.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        runCatching { current?.player?.pause() }
+        stopSelf()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = current
