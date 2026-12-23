@@ -68,6 +68,9 @@ data class BufferConfig(
 )
 
 @UnstableApi
+// experimentalSetDynamicSchedulingEnabled is @ExperimentalApi in Media3. It is
+// behind PlaybackFeatureFlags.dynamicScheduling, off by default.
+@androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.ExperimentalApi::class])
 class PlayerEngine(
     context: Context,
     private val http: OkHttpClient,
