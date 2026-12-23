@@ -194,6 +194,34 @@ jobs:
           echo "--- produced libraries ---"
           find . \( -name '*.so' -o -name '*.a' \) -print | head -40
 
+      # Licence guard. This app is closed source, so the decoder it ships must
+      # be LGPL: FFmpeg built without --enable-gpl and without
+      # --enable-nonfree. Media3's build_ffmpeg.sh enables neither today; this
+      # makes sure a future version of that script, or an edit to the
+      # decoders input, cannot quietly change that. Checked twice: in the
+      # script's arguments, and in the config.h FFmpeg actually generated.
+      - name: Check the FFmpeg build is LGPL-only
+        run: |
+          cd media/libraries/decoder_ffmpeg/src/main/jni
+          if grep -nE -- '--enable-(gpl|nonfree|version3)' build_ffmpeg.sh; then
+            echo "::error::build_ffmpeg.sh enables GPL, nonfree or version3 code. The app is closed source and must ship an LGPL decoder." >&2
+            exit 1
+          fi
+          CONFIG="ffmpeg/config.h"
+          if [ ! -f "$CONFIG" ]; then
+            echo "::error::$CONFIG not found, so the licence of the build cannot be checked." >&2
+            exit 1
+          fi
+          for flag in CONFIG_GPL CONFIG_NONFREE CONFIG_VERSION3; do
+            if ! grep -q "#define $flag 0" "$CONFIG"; then
+              echo "::error::FFmpeg was configured with $flag on. Refusing to package a non-LGPL decoder." >&2
+              grep -n "$flag" "$CONFIG" >&2 || true
+              exit 1
+            fi
+          done
+          grep -n "FFMPEG_LICENSE" ffmpeg/config.h || true
+          echo "FFmpeg build is LGPL-only."
+
       - name: Assemble the AAR
         run: |
           cd media
@@ -219,6 +247,30 @@ jobs:
             exit 1
           fi
           ls -la aars
+
+      # Android 15+ devices with 16 KB memory pages refuse to load a native
+      # library whose LOAD segments are 4 KB aligned. NDK r28 and later align
+      # to 16 KB by default, but the runner's NDK moves, so check the output
+      # rather than trust it. 64-bit only: 32-bit ARM has no 16 KB pages.
+      - name: Check 16 KB page alignment
+        run: |
+          set -e
+          READELF="$(find "${{ steps.ndk.outputs.path }}" -name 'llvm-readelf' -type f | head -1)"
+          [ -n "$READELF" ] || READELF="readelf"
+          rm -rf aar-check && mkdir aar-check
+          unzip -q aars/*.aar -d aar-check
+          BAD=0
+          for so in $(find aar-check/jni -path '*arm64-v8a*' -name '*.so'); do
+            ALIGN="$("$READELF" -lW "$so" | awk '$1=="LOAD"{print $NF}' | sort -u)"
+            echo "$so: $ALIGN"
+            for a in $ALIGN; do
+              if [ $((a)) -lt 16384 ]; then BAD=1; fi
+            done
+          done
+          if [ "$BAD" -ne 0 ]; then
+            echo "::error::A 64-bit library in the AAR is not 16 KB page aligned." >&2
+            exit 1
+          fi
 
       - name: Upload the AAR
         uses: actions/upload-artifact@v7

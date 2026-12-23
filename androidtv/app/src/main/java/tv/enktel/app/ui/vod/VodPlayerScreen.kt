@@ -139,6 +139,7 @@ fun VodPlayerScreen(
     // arriving through the VOD player, so the kind follows the route flag
     // rather than the screen.
     val engine = session.engine(live = isLive)
+    val vodScrubbing by graph.settings.vodScrubbing.collectAsStateWithLifecycle(initialValue = true)
     // Claimed during composition, deliberately: rolling into the next episode
     // mounts a second copy of this screen before the first one is disposed, and
     // the claim has to be taken before that disposal runs. See PlaybackClaims.
@@ -1074,6 +1075,17 @@ fun VodPlayerScreen(
                             controlsTick++
                         },
                         onInteract = { controlsTick++ },
+                        // Live preview while scrubbing: the picture follows the
+                        // thumb in Media3's scrubbing mode, then the release
+                        // does an ordinary exact seek. See PlayerEngine.setScrubbing.
+                        onScrub = { target ->
+                            if (target == null) {
+                                engine.setScrubbing(false)
+                            } else if (vodScrubbing) {
+                                engine.setScrubbing(true)
+                                engine.scrubTo(target)
+                            }
+                        },
                     )
                     Spacer(Modifier.height(6.dp))
                     Row(Modifier.fillMaxWidth()) {
@@ -1216,9 +1228,22 @@ private fun SeekBar(
     durationMs: Long,
     onSeek: (Long) -> Unit,
     onInteract: () -> Unit,
+    /** The target while scrubbing, settled for a moment; null on release. */
+    onScrub: (Long?) -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
     var scrubTarget by remember { mutableStateOf<Long?>(null) }
+    // Debounced so a held key or a fast drag is one preview seek per pause,
+    // not one range request per pixel on a panel that throttles ranges.
+    LaunchedEffect(scrubTarget) {
+        val t = scrubTarget
+        if (t == null) {
+            onScrub(null)
+        } else {
+            delay(250)
+            onScrub(t)
+        }
+    }
     // Consecutive held key-repeats, so scrubbing accelerates instead of
     // crawling. A fixed 15 s step means a two-hour film needs 240 presses to
     // cross, which is why reaching "the exact moment you want" felt impossible

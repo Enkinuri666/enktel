@@ -290,11 +290,19 @@ dependencies {
     // container error.
     // Software AC-3 / E-AC-3 / DTS / TrueHD audio, for the Fire TV hardware
     // that decodes none of them and plays those streams silently. Built by
-    // build-ffmpeg-extension.yml from androidx/media 1.11.1 — Google ships
+    // build-ffmpeg-extension.yml from androidx/media 1.11.2 — Google ships
     // this decoder as source, not to Maven (#121), so it is a checked-in
     // binary rather than a coordinate. Its version must track the media3
     // version above; a mismatch fails at runtime, not at build time.
-    implementation(files("libs/media3-decoder-ffmpeg-1.11.1.aar"))
+    //
+    // LGPL only. Licence path, for anyone wondering whether a prebuilt
+    // GPL-3.0 bundle (nextlib-media3ext and the like) would be simpler: this
+    // app is closed source, so it cannot take GPL code. The decoder is built
+    // from Google's own decoder_ffmpeg sources against an FFmpeg configured
+    // --disable-everything plus a decoder whitelist, with no --enable-gpl and
+    // no --enable-nonfree. build-ffmpeg-extension.yml checks both, and
+    // FfmpegLicenceTest checks the whitelist.
+    implementation(files("libs/media3-decoder-ffmpeg-1.11.2.aar"))
     // LibVLC — automatic fallback engine. Media3 stays primary for everything;
     // VlcFallback takes over only when ExoPlayer has exhausted its own recovery
     // on a stream (malformed PAT/PMT on raw root-path MPEG-TS, DVB/Teletext
@@ -306,6 +314,7 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.datastore.preferences)
     implementation(libs.okhttp)
+    implementation(libs.okhttp.dnsoverhttps)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.coil.compose)

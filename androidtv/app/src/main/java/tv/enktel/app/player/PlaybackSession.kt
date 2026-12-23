@@ -103,6 +103,7 @@ class PlaybackSession(
         val captionMode: String = ClosedCaptions.OFF,
         val preferredAudioLang: String = "",
         val preferredSubLang: String = "",
+        val flags: PlaybackFeatureFlags = PlaybackFeatureFlags(),
     )
 
     @Volatile
@@ -202,7 +203,8 @@ class PlaybackSession(
                     preferredAudioLang = playback.audioLang,
                     preferredSubLang = playback.subLang,
                 )
-            }.collect { next ->
+            }.combine(settings.playbackFlags) { c, flags -> c.copy(flags = flags) }
+                .collect { next ->
                 val prev = config
                 config = next
                 // Dialogue boost is an audio effect on the existing session, so
@@ -270,6 +272,7 @@ class PlaybackSession(
             captionMode = c.captionMode,
             preferredAudioLang = c.preferredAudioLang,
             preferredSubLang = c.preferredSubLang,
+            flags = c.flags,
         )
         created.setDialogueBoost(c.dialogueBoost)
         tv.enktel.app.voice.ActivePlayerRef.register(created.player)

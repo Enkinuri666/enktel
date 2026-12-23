@@ -53,7 +53,7 @@ import java.util.concurrent.TimeUnit
  */
 @UnstableApi
 class ParallelRangeDataSource private constructor(
-    private val client: OkHttpClient,
+    private val client: Call.Factory,
     private val userAgent: () -> String,
     private val connections: Int,
     private val chunkBytes: Int,
@@ -61,7 +61,11 @@ class ParallelRangeDataSource private constructor(
 ) : BaseDataSource(/* isNetwork = */ true) {
 
     class Factory(
-        private val client: OkHttpClient,
+        // A Call.Factory rather than the client itself, so playback can hand
+        // in PlaybackCalls and have every range request carry the session tag
+        // that a channel change cancels. OkHttpClient is one, so nothing that
+        // passed a client needs to change.
+        private val client: Call.Factory,
         private val userAgent: () -> String,
         private val connections: Int = DEFAULT_CONNECTIONS,
         private val chunkBytes: Int = DEFAULT_CHUNK_BYTES,

@@ -72,7 +72,7 @@ class StreamHealthInterceptor(
             return tryBackup(chain, original)
                 ?: tryRelay(chain, original)
                 ?: tryProxy(original)
-                ?: throw IOException(blockedMessage(host))
+                ?: throw StreamBlockedException(resp.code, blockedMessage(host))
         }
         if (resp.isSuccessful) {
             StreamHealth.recordSuccess(elapsed)
@@ -247,3 +247,14 @@ class StreamHealthInterceptor(
         }
     }
 }
+
+/**
+ * Every route to a stream was refused, after the backup gateways, the relay
+ * and the viewer's proxy had all been tried.
+ *
+ * Typed rather than a bare `IOException` so playback can tell it apart from a
+ * dropped socket. A dropped socket is worth retrying; this is the end of the
+ * failover chain, and retrying it only asks the same refusing hosts again —
+ * see PlaybackWatchdog.onTerminalError.
+ */
+class StreamBlockedException(val httpCode: Int, message: String) : IOException(message)

@@ -53,6 +53,18 @@ class SettingsStore(private val context: Context) {
     private val AUTOPLAY_NEXT_EP = booleanPreferencesKey("autoplay_next_ep")
     private val TUNNELING = booleanPreferencesKey("tunneled_playback")
 
+    // Playback kill switches. See tv.enktel.app.player.PlaybackFeatureFlags:
+    // every default is the old behaviour, or off for anything new.
+    private val PB_WATCHDOG = booleanPreferencesKey("pb_watchdog")
+    private val PB_DYNAMIC_SCHEDULING = booleanPreferencesKey("pb_dynamic_scheduling")
+    private val PB_AUDIO_OFFLOAD = booleanPreferencesKey("pb_audio_offload")
+    private val PB_RESELECT_ON_SINK_CHANGE = booleanPreferencesKey("pb_reselect_on_sink_change")
+    private val PB_HTTP_ENGINE_LIVE = booleanPreferencesKey("pb_http_engine_live")
+    private val PB_VOD_SCRUBBING = booleanPreferencesKey("pb_vod_scrubbing")
+
+    /** DNS-over-HTTPS resolver: "off" | "cloudflare" | "quad9". See SwitchableDns. */
+    private val DNS_OVER_HTTPS = stringPreferencesKey("dns_over_https")
+
     /**
      * Relay playback: fetch streams through our own origin instead of opening
      * the stream host directly.
@@ -426,6 +438,25 @@ class SettingsStore(private val context: Context) {
      * of the device's media stack, not something the app can ask.
      */
     val tunneling: Flow<Boolean> = context.dataStore.data.map { it[TUNNELING] ?: true }
+
+    /** The playback kill switches, read together because the engine reads them together. */
+    val playbackFlags: Flow<tv.enktel.app.player.PlaybackFeatureFlags> = context.dataStore.data.map {
+        tv.enktel.app.player.PlaybackFeatureFlags(
+            watchdog = it[PB_WATCHDOG] ?: true,
+            dynamicScheduling = it[PB_DYNAMIC_SCHEDULING] ?: false,
+            audioOffload = it[PB_AUDIO_OFFLOAD] ?: false,
+            reselectOnSinkChange = it[PB_RESELECT_ON_SINK_CHANGE] ?: false,
+            httpEngineForLive = it[PB_HTTP_ENGINE_LIVE] ?: false,
+        )
+    }
+
+    /** Media3 scrubbing mode while a VOD seek bar is dragged. On by default. */
+    val vodScrubbing: Flow<Boolean> = context.dataStore.data.map { it[PB_VOD_SCRUBBING] ?: true }
+
+    val dnsOverHttps: Flow<String> = context.dataStore.data.map {
+        it[DNS_OVER_HTTPS]?.takeIf { v -> v in tv.enktel.app.data.net.SwitchableDns.MODES }
+            ?: tv.enktel.app.data.net.SwitchableDns.OFF
+    }
 
     /** See [RELAY_PLAYBACK]. Direct playback unless the viewer turns this on. */
     val relayPlayback: Flow<Boolean> = context.dataStore.data.map { it[RELAY_PLAYBACK] ?: false }
@@ -804,6 +835,13 @@ class SettingsStore(private val context: Context) {
     suspend fun setExtSubUrl(v: String) = context.dataStore.edit { it[EXT_SUB_URL] = v }
     suspend fun setAutoplayNextEp(v: Boolean) = context.dataStore.edit { it[AUTOPLAY_NEXT_EP] = v }
     suspend fun setTunneling(v: Boolean) = context.dataStore.edit { it[TUNNELING] = v }
+    suspend fun setPlaybackWatchdog(v: Boolean) = context.dataStore.edit { it[PB_WATCHDOG] = v }
+    suspend fun setDynamicScheduling(v: Boolean) = context.dataStore.edit { it[PB_DYNAMIC_SCHEDULING] = v }
+    suspend fun setAudioOffload(v: Boolean) = context.dataStore.edit { it[PB_AUDIO_OFFLOAD] = v }
+    suspend fun setReselectOnSinkChange(v: Boolean) = context.dataStore.edit { it[PB_RESELECT_ON_SINK_CHANGE] = v }
+    suspend fun setHttpEngineForLive(v: Boolean) = context.dataStore.edit { it[PB_HTTP_ENGINE_LIVE] = v }
+    suspend fun setVodScrubbing(v: Boolean) = context.dataStore.edit { it[PB_VOD_SCRUBBING] = v }
+    suspend fun setDnsOverHttps(v: String) = context.dataStore.edit { it[DNS_OVER_HTTPS] = v }
     suspend fun setRelayPlayback(v: Boolean) = context.dataStore.edit { it[RELAY_PLAYBACK] = v }
     suspend fun setRelayBase(v: String) = context.dataStore.edit { it[RELAY_BASE] = v.trim() }
     suspend fun setProxyEndpoint(v: String) = context.dataStore.edit { it[PROXY_ENDPOINT] = v.trim() }

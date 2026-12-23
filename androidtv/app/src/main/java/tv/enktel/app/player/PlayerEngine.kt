@@ -136,8 +136,48 @@ class PlayerEngine(
      */
     preferredAudioLang: String = "",
     preferredSubLang: String = "",
+    /**
+     * Kill switches for the experimental and device-sensitive parts of
+     * playback — dynamic scheduling, audio offload, the stall watchdog, the
+     * HttpEngine stack. See [PlaybackFeatureFlags]; every default is the old
+     * behaviour or off.
+     */
+    private val flags: PlaybackFeatureFlags = PlaybackFeatureFlags(),
 ) {
     private var streamHttpFactory: OkHttpDataSource.Factory? = null
+
+    /**
+     * Every playback HTTP call, tagged with the stream it belongs to, so a
+     * channel change can cancel the old stream's sockets before it opens the
+     * new one. Built in `init`, once the live timeouts are known. See
+     * [PlaybackCalls].
+     */
+    private lateinit var calls: PlaybackCalls
+
+    /** The session tag the current stream's calls carry; 0 before the first. */
+    private var callSession = 0L
+
+    /** Stall detection and the recovery ladder. See [PlaybackWatchdog]. */
+    private val watchdog = PlaybackWatchdog()
+
+    /** Set while a tier 2 restart is waiting out its backoff. */
+    private var pendingRecovery: Runnable? = null
+
+    /** True once this stream has reached READY at least once. */
+    private var hasPlayedThisStream = false
+
+    /** Restarts the watchdog asked for on the current stream. */
+    private var recoveryAttempt = 0
+
+    private var videoDecoderName = ""
+    private var audioDecoderName = ""
+    private var videoMime = ""
+    private var audioMime = ""
+    private var videoHdr = ""
+    private var cancelledOnLastZap = 0
+
+    /** What the stats-for-nerds overlay reads. See [PlaybackDiagnostics]. */
+    val diagnostics = MutableStateFlow(PlaybackDiagnostics(flags = flags))
 
     /**
      * The DRM for the item being prepared, or null when it is in the clear.
@@ -584,6 +624,218 @@ class PlayerEngine(
         runCatching { player.setPlaybackSpeed(LiveBufferPacer.NORMAL_SPEED) }
     }
 
+    // ---- the watchdog --------------------------------------------------------
+
+    /**
+     * Once a second: read the counters, ask [watchdog], act on the answer and
+     * refresh [diagnostics].
+     *
+     * Declared above `init` because `init` posts it, and a property declared
+     * below `init` is still null while `init` runs — see [diagScope].
+     */
+    private val watchdogTick: Runnable = Runnable { runWatchdog() }
+
+    private fun runWatchdog() {
+        playerHandler.removeCallbacks(watchdogTick)
+        playerHandler.postDelayed(watchdogTick, WATCHDOG_TICK_MS)
+        try {
+            if (flags.watchdog && pendingRecovery == null && vlcFallbackUrl.value == null) {
+                val decision = watchdog.onSample(sample())
+                act(decision)
+            }
+            publishDiagnostics()
+        } catch (_: Throwable) {
+            // A sample taken mid-release. The next tick, if there is one, will
+            // see a consistent player.
+        }
+    }
+
+    private fun sample(): PlaybackWatchdog.Sample {
+        val v = player.videoDecoderCounters?.also { it.ensureUpdated() }
+        val a = player.audioDecoderCounters?.also { it.ensureUpdated() }
+        val tracks = player.currentTracks
+        return PlaybackWatchdog.Sample(
+            nowMs = System.currentTimeMillis(),
+            state = when (player.playbackState) {
+                Player.STATE_BUFFERING -> PlaybackWatchdog.State.BUFFERING
+                Player.STATE_READY -> PlaybackWatchdog.State.READY
+                Player.STATE_ENDED -> PlaybackWatchdog.State.ENDED
+                else -> PlaybackWatchdog.State.IDLE
+            },
+            playWhenReady = player.playWhenReady,
+            isPlaying = player.isPlaying,
+            live = isLiveStream,
+            hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO),
+            hasAudio = tracks.isTypeSelected(C.TRACK_TYPE_AUDIO),
+            audioMuted = player.volume <= 0f,
+            videoRendered = v?.renderedOutputBufferCount?.toLong() ?: 0L,
+            audioRendered = a?.renderedOutputBufferCount?.toLong() ?: 0L,
+            droppedTotal = v?.droppedBufferCount?.toLong() ?: 0L,
+            positionMs = player.currentPosition,
+            // Tunneled frames are counted (onProcessedTunneledBuffer), and the
+            // watchdog ignores a counter that never moved, so video is always
+            // read. Offloaded audio is fed to the DSP in multi-second bursts
+            // and its counter legitimately sits still, so it is not.
+            videoReliable = true,
+            audioReliable = !flags.offloadFor(isLiveStream),
+        )
+    }
+
+    private fun act(decision: PlaybackWatchdog.Decision) {
+        when (decision) {
+            PlaybackWatchdog.Decision.None, is PlaybackWatchdog.Decision.Degraded -> Unit
+            is PlaybackWatchdog.Decision.Fail -> failStream(
+                PlaybackWatchdog.messageFor(decision.reason, decision.httpCode),
+            )
+            is PlaybackWatchdog.Decision.Recover -> recover(decision)
+        }
+    }
+
+    private fun recover(r: PlaybackWatchdog.Decision.Recover) {
+        android.util.Log.i("PlayerEngine", "watchdog: ${r.tier} on ${r.signal} (attempt ${r.attempt}, rescue ${r.rescue})")
+        when (r.tier) {
+            PlaybackWatchdog.Tier.RESYNC, PlaybackWatchdog.Tier.TIER_1 -> {
+                // Soft kick: the live edge on a channel, a small re-seek on a
+                // film. Clears segment drift and a pinned PTS without touching
+                // the connection.
+                if (isLiveStream) {
+                    player.seekToDefaultPosition()
+                } else {
+                    player.seekTo((player.currentPosition - LiveRecovery.RESUME_REWIND_MS).coerceAtLeast(0L))
+                }
+                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                player.play()
+                watchdog.onRecoveryApplied(System.currentTimeMillis())
+            }
+            PlaybackWatchdog.Tier.TIER_2 -> scheduleRestart(r.delayMs)
+            PlaybackWatchdog.Tier.TIER_3 -> {
+                when (r.rescue) {
+                    PlaybackWatchdog.Rescue.SKIP_VIDEO_DECODER -> DecoderBlacklist.add(videoDecoderName)
+                    // Leaves the platform decoder out, so with HW+ the FFmpeg
+                    // renderer behind it takes the track. FFmpeg itself is never
+                    // blacklisted: there is nothing behind it to fall back to.
+                    PlaybackWatchdog.Rescue.SOFTWARE_AUDIO ->
+                        if (!audioDecoderName.startsWith("ffmpeg", ignoreCase = true)) {
+                            DecoderBlacklist.add(audioDecoderName)
+                        }
+                    PlaybackWatchdog.Rescue.ALTERNATE_SOURCE -> {
+                        // Another URL shape for the same channel, or the same
+                        // URL read as HLS / as raw TS. A fresh session: the
+                        // tags change, so the old sockets are cancelled first.
+                        val next = if (candidateQueue.isNotEmpty()) {
+                            candidateQueue.removeAt(0)
+                        } else {
+                            currentCandidate?.let { Routing.reinterpret(it) }
+                        }
+                        if (next != null) {
+                            triedFallback.value = true
+                            recoveryAttempt++
+                            playInternal(next, candidateLive || isLiveStream, resumeStartMs(), candidateSubUrl, isRecovery = true)
+                            watchdog.onRecoveryApplied(System.currentTimeMillis())
+                            return
+                        }
+                    }
+                    null -> Unit
+                }
+                scheduleRestart(0)
+            }
+        }
+    }
+
+    /**
+     * Tier 2: stop, cancel this stream's calls, clear, rebuild the source and
+     * prepare — after [delayMs] of backoff. [playInternal] does the last four
+     * in the order [ZapSequencer] holds.
+     */
+    private fun scheduleRestart(delayMs: Long) {
+        val candidate = currentCandidate ?: return
+        val live = isLiveStream
+        val at = resumeStartMs()
+        reconnecting.value = true
+        cancelPendingRecovery()
+        val restart = Runnable {
+            pendingRecovery = null
+            try {
+                recoveryAttempt++
+                playInternal(candidate, live, at, candidateSubUrl, isRecovery = true)
+                watchdog.onRecoveryApplied(System.currentTimeMillis())
+            } catch (_: Throwable) { /* torn down while waiting */ }
+        }
+        pendingRecovery = restart
+        if (delayMs <= 0) playerHandler.post(restart) else playerHandler.postDelayed(restart, delayMs)
+    }
+
+    private fun cancelPendingRecovery() {
+        pendingRecovery?.let { playerHandler.removeCallbacks(it) }
+        pendingRecovery = null
+    }
+
+    /**
+     * Stop for good: cancel the stream's calls, drop the fallback chain, and
+     * say why. Used for the terminal errors and for a watchdog that has run
+     * out of attempts.
+     */
+    private fun failStream(message: String) {
+        cancelPendingReconnect()
+        cancelPendingRecovery()
+        candidateQueue.clear()
+        runCatching { calls.cancel(callSession) }
+        runCatching { player.stop() }
+        reconnecting.value = false
+        error.value = message
+    }
+
+    /** True when [err] ended playback for good. See [PlaybackWatchdog.terminalFor]. */
+    private fun failFastIfTerminal(err: PlaybackException): Boolean {
+        val blocked = LiveRecovery.blockedIn(err)
+        if (blocked != null) {
+            watchdog.onTerminalError(PlaybackWatchdog.FailReason.AUTH_REJECTED, blocked.httpCode)
+            failStream(blocked.message ?: PlaybackWatchdog.messageFor(PlaybackWatchdog.FailReason.AUTH_REJECTED, blocked.httpCode))
+            return true
+        }
+        if (LiveRecovery.certificateFailureIn(err)) {
+            watchdog.onTerminalError(PlaybackWatchdog.FailReason.TLS)
+            failStream(PlaybackWatchdog.messageFor(PlaybackWatchdog.FailReason.TLS))
+            return true
+        }
+        val code = LiveRecovery.httpCodeIn(err)
+        val reason = PlaybackWatchdog.terminalFor(code, hasPlayed = hasPlayedThisStream) ?: return false
+        // A 404 before anything played still deserves the other URL shapes —
+        // panels that 404 the .m3u8 and serve the .ts are exactly what the
+        // candidate chain exists for. Terminal only once that chain is empty.
+        if (reason == PlaybackWatchdog.FailReason.NOT_FOUND && candidateQueue.isNotEmpty()) return false
+        watchdog.onTerminalError(reason, code)
+        failStream(PlaybackWatchdog.messageFor(reason, code))
+        return true
+    }
+
+    private fun publishDiagnostics() {
+        val st = stats.value
+        diagnostics.value = PlaybackDiagnostics(
+            videoDecoder = videoDecoderName,
+            audioDecoder = audioDecoderName,
+            softwareAudio = audioDecoderName.startsWith("ffmpeg", ignoreCase = true),
+            videoMime = videoMime,
+            audioMime = audioMime,
+            container = activeContainer.value,
+            width = st.width,
+            height = st.height,
+            hdr = videoHdr,
+            frameRate = st.frameRate,
+            bitrateEstimate = bandwidthMeter.bitrateEstimate,
+            droppedTotal = dropped,
+            droppedInWindow = watchdog.snapshot.dropsInWindow,
+            bufferedMs = player.totalBufferedDuration.coerceAtLeast(0),
+            cacheBytesRead = if (isLiveStream) 0L else VodCache.bytesRead(),
+            cacheSizeBytes = if (isLiveStream) 0L else VodCache.sizeBytes(),
+            net = PlaybackNetTelemetry.latest.value,
+            watchdog = watchdog.snapshot,
+            blacklistedDecoders = DecoderBlacklist.snapshot(),
+            flags = flags,
+            cancelledOnLastZap = cancelledOnLastZap,
+        )
+    }
+
     private fun scheduleStallCheck() {
         // VOD used to be excluded here, which is why a film whose panel
         // stopped sending froze until OkHttp's 180-second read timeout: the
@@ -653,6 +905,14 @@ class PlayerEngine(
             )
         }
         activeWindow = bw
+        // Every live-versus-VOD pipeline choice, from one table. See
+        // PlaybackPipeline, and PlaybackPipelineTest for the table itself.
+        val plan = PlaybackPipeline.plan(
+            live = live,
+            lowRam = lowRam,
+            maxConnections = tv.enktel.app.data.net.LineLimits.maxConnections,
+            parallelCeiling = ParallelRangeDataSource.DEFAULT_CONNECTIONS,
+        )
         // An explicit allocator rather than DefaultLoadControl's own: the
         // default chunk is 64 KB, and on a high-bitrate 4K stream that is a lot
         // of small allocations per second of video, which shows up as
@@ -669,7 +929,7 @@ class PlayerEngine(
             // smooth. Not on live: a back buffer there is 60 s of memory held
             // for a rewind the stream usually cannot serve anyway, on the
             // devices least able to spare it.
-            .setBackBuffer(if (live) 0 else 60_000, true)
+            .setBackBuffer(plan.backBufferMs, true)
             // Time-priority means the player refuses to eat into the buffered window
             // just because we downloaded "enough bytes" — better on high-bitrate 4K
             // where a small byte count still represents seconds of runway.
@@ -679,7 +939,24 @@ class PlayerEngine(
         // Same UA as the OkHttp client uses everywhere else — see
         // tv.enktel.app.DEFAULT_UA for the rationale (Cloudflare / WAF /
         // Xtream panel bot rules answer OkHttp's default UA with HTTP 407).
-        val httpFactory = OkHttpDataSource.Factory(http).setUserAgent(tv.enktel.app.DEFAULT_UA)
+        //
+        // Live gets tight timeouts: a dead live socket should fail in seconds,
+        // and the watchdog then decides what to do, instead of the app-wide
+        // 180-second read timeout deciding nothing for three minutes. VOD keeps
+        // the shared client's own, which exist for slow first bytes on proxied
+        // panels. `newBuilder()` keeps the shared pool and dispatcher, so
+        // warmed sockets and the per-line request cap still apply.
+        val playbackClient = plan.timeoutsS?.let { (connectS, readS, writeS) ->
+            http.newBuilder()
+                .connectTimeout(connectS, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(readS, java.util.concurrent.TimeUnit.SECONDS)
+                .writeTimeout(writeS, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+        } ?: http
+        // Every call goes through PlaybackCalls so a channel change can cancel
+        // this stream's sockets before the next one opens. See ZapSequencer.
+        calls = PlaybackCalls(playbackClient)
+        val httpFactory = OkHttpDataSource.Factory(calls).setUserAgent(tv.enktel.app.DEFAULT_UA)
         // Held so a per-channel override can be applied before the next play().
         // The factory reads its UA when it creates each data source, so setting
         // it here changes the next stream without rebuilding the player.
@@ -693,21 +970,27 @@ class PlayerEngine(
         // so backward seeks and re-buffers do not re-download it. Live keeps
         // the plain OkHttp source: segments are small, the window rolls, and
         // nothing about a channel is worth keeping on disk.
-        val upstream: androidx.media3.datasource.DataSource.Factory = if (live) {
-            httpFactory
+        val upstream: androidx.media3.datasource.DataSource.Factory = if (!plan.diskCache) {
+            // Live: no SimpleCache, ever — a channel's segments are never read
+            // twice, and writing them would only wear a stick's eMMC and add
+            // I/O jitter. Optionally Android's own HttpEngine instead of
+            // OkHttp; see LiveHttpStack for what that gives up.
+            LiveHttpStack.factory(
+                context = context,
+                okHttp = httpFactory,
+                useHttpEngine = flags.httpEngineForLive,
+                userAgent = { streamUserAgent },
+            )
         } else {
             VodCache.wrap(
                 context,
                 ParallelRangeDataSource.Factory(
-                    http,
+                    calls,
                     userAgent = { streamUserAgent },
                     // Was `if (lowRam) 2 else 4`, with no idea what the line
-                    // allows. See ConnectionSlot.playbackConnections.
-                    connections = ConnectionSlot.playbackConnections(
-                        maxConnections = tv.enktel.app.data.net.LineLimits.maxConnections,
-                        lowRam = lowRam,
-                        ceiling = ParallelRangeDataSource.DEFAULT_CONNECTIONS,
-                    ),
+                    // allows. See ConnectionSlot.playbackConnections, which
+                    // PlaybackPipeline now asks.
+                    connections = plan.parallelConnections,
                     chunkBytes = if (lowRam) 2 * 1024 * 1024 else ParallelRangeDataSource.DEFAULT_CHUNK_BYTES,
                 ),
                 lowRam,
@@ -760,11 +1043,35 @@ class PlayerEngine(
             // deprecated one-line delegate to this. Same flag, same field, no
             // behaviour change — only the build warning goes away.
             .setEnableAudioOutputPlaybackParameters(true)
+            // Media3's own decoder list, minus anything this session watched
+            // freeze. Tier 3 of the watchdog adds to the list; a stop and
+            // prepare re-asks this selector, so no new player is needed. Audio
+            // may come back empty only when FFmpeg sits behind the platform to
+            // take the track — see DecoderBlacklist.
+            .setMediaCodecSelector(
+                BlacklistingCodecSelector(audioMayEmpty = extMode != AudioDecoding.EXTENSIONS_OFF),
+            )
 
         // Tunneled HW decoding on Android TV — feeds compressed samples straight to the SoC's
         // hardware decoder for lower latency + fewer dropped frames on 4K panels.
         trackSelector.parameters = trackSelector.buildUponParameters()
             .setTunnelingEnabled(isTv && tunneling)
+            // Keep a 5.1 selection through an HDMI capability blip. Media3's
+            // default, written down; see PlaybackFeatureFlags.reselectOnSinkChange.
+            .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(flags.reselectOnSinkChange)
+            // Audio offload to the DSP, only when asked for and never on live.
+            // See PlaybackFeatureFlags.audioOffload.
+            .setAudioOffloadPreferences(
+                androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                    .setAudioOffloadMode(
+                        if (flags.offloadFor(live)) {
+                            androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                        } else {
+                            androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                        },
+                    )
+                    .build(),
+            )
             .setPreferredAudioMimeTypes(
                 androidx.media3.common.MimeTypes.AUDIO_E_AC3_JOC,
                 androidx.media3.common.MimeTypes.AUDIO_E_AC3,
@@ -911,18 +1218,14 @@ class PlayerEngine(
             // find real frame boundaries rather than guess them, which is the
             // thing that stops audio and video drifting apart on a TS with no
             // reliable PTS.
-            .setTsExtractorFlags(
-                run {
-                    var f = androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
-                    if (live) {
-                        f = f or androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-                            .FLAG_ALLOW_NON_IDR_KEYFRAMES
-                    }
-                    // Note there is deliberately no FLAG_OVERRIDE_CAPTION_DESCRIPTORS
-                    // here — see the caption formats below for why.
-                    f
-                }
-            )
+            // The flags themselves come from PlaybackPipeline, which applies the
+            // same ones to HLS segments — HLS used to get none of them. There
+            // is deliberately no FLAG_OVERRIDE_CAPTION_DESCRIPTORS; see the
+            // caption formats below for why.
+            .setTsExtractorFlags(plan.tsPayloadFlags)
+            // Wider PCR search for films and recordings only. See
+            // PlaybackPipeline.VOD_TS_TIMESTAMP_SEARCH_BYTES.
+            .setTsExtractorTimestampSearchBytes(plan.tsTimestampSearchBytes)
             // Caption formats to fall back on when the PMT does not describe any.
             //
             // Media3 works out which caption tracks to expose by parsing the
@@ -961,7 +1264,17 @@ class PlayerEngine(
                     )
                 }
             }
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractors).apply {
+        // HLS gets its own factory, with the TS flags above. DefaultMediaSourceFactory
+        // only hands `extractors` to progressive media, so every .m3u8 channel
+        // used to play its segments with payload flags zero. See
+        // HlsAwareMediaSourceFactory. DRM and the load-error policy below are
+        // set on the wrapper, which applies them to both factories.
+        val mediaSourceFactory = HlsAwareMediaSourceFactory(
+            fallback = DefaultMediaSourceFactory(dataSourceFactory, extractors),
+            dataSourceFactory = dataSourceFactory,
+            hlsPayloadFlags = plan.hlsPayloadFlags,
+            chunkless = plan.hlsChunklessPreparation,
+        ).apply {
             // Encrypted streams.
             //
             // Everything a licence *server* handles is declared on the
@@ -1076,6 +1389,10 @@ class PlayerEngine(
             // Pause when headphones are unplugged rather than switching to the
             // speaker at full volume.
             .setHandleAudioBecomingNoisy(true)
+            // Sleep the playback loop until a renderer has work, instead of a
+            // fixed tick. Off unless the flag is on: experimental in Media3,
+            // and to be A/B'd on budget sticks before it is a default.
+            .experimentalSetDynamicSchedulingEnabled(flags.dynamicScheduling)
             .build()
 
         player.addAnalyticsListener(EventLogger())
@@ -1092,6 +1409,16 @@ class PlayerEngine(
                 initializationDurationMs: Long,
             ) {
                 stats.value = stats.value.copy(decoder = decoderName)
+                videoDecoderName = decoderName
+            }
+
+            override fun onAudioDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long,
+            ) {
+                audioDecoderName = decoderName
             }
 
             override fun onVideoInputFormatChanged(
@@ -1112,6 +1439,11 @@ class PlayerEngine(
                     videoBitrate = format.bitrate.coerceAtLeast(0),
                 )
                 if (format.frameRate > 0) videoFrameRate.value = format.frameRate
+                videoMime = format.sampleMimeType.orEmpty()
+                videoHdr = PlaybackDiagnostics.hdrLabel(
+                    format.colorInfo?.colorTransfer ?: Format.NO_VALUE,
+                    format.sampleMimeType,
+                )
             }
 
             override fun onAudioInputFormatChanged(
@@ -1120,13 +1452,30 @@ class PlayerEngine(
                 decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
             ) {
                 stats.value = stats.value.copy(audioCodec = format.sampleMimeType.orEmpty().substringAfterLast('/'))
+                audioMime = format.sampleMimeType.orEmpty()
             }
         })
 
         watchNetwork()
+        // The watchdog's one-second tick. Runs for the engine's lifetime and
+        // costs a handful of field reads when nothing is playing.
+        playerHandler.postDelayed(watchdogTick, WATCHDOG_TICK_MS)
 
         player.addListener(object : Player.Listener {
             override fun onPlayerError(err: PlaybackException) {
+                // Fail fast first. An expired line (401/403), a line at its
+                // connection cap (Xtream's 458), a stream that was never there
+                // (404 before anything played), a refused certificate, or the
+                // end of the failover chain: none of those changes on a retry,
+                // and on a one-connection line every retry is another socket
+                // against a panel that has just said no. No in-place retry, no
+                // fallback candidates, no LibVLC hand-off. See PlaybackWatchdog.
+                if (failFastIfTerminal(err)) return
+                if (err.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    // Recorded so the overlay shows it; the branch below does
+                    // the silent re-join and does not charge it to the budget.
+                    watchdog.onBehindLiveWindow()
+                }
                 // What an error means depends on whether this is a file or a
                 // channel. A 404 on a film says the film is not there; a 404 on
                 // a live segment says it rolled off the sliding window while we
@@ -1215,6 +1564,7 @@ class PlayerEngine(
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
                     Player.STATE_READY -> {
+                        hasPlayedThisStream = true
                         retries = 0
                         error.value = null
                         reconnecting.value = false
@@ -1235,7 +1585,10 @@ class PlayerEngine(
                     }
                     Player.STATE_BUFFERING -> {
                         if (bufferingSinceMs == 0L) bufferingSinceMs = System.currentTimeMillis()
-                        scheduleStallCheck()
+                        // The watchdog owns the buffering timeout when it is on
+                        // (10 s on live, 40 s on VOD, then the ladder). This
+                        // older check stays as the fallback when it is off.
+                        if (!flags.watchdog) scheduleStallCheck()
                     }
                     Player.STATE_ENDED -> {
                         // The one that made live channels "stop after a while".
@@ -1423,6 +1776,8 @@ class PlayerEngine(
         drm: tv.enktel.app.data.m3u.DrmInfo? = null,
     ) {
         candidateQueue = mutableListOf()
+        streamKey = url
+        hasPlayedThisStream = false
         triedFallback.value = false
         forcedMimeType = forceMimeType
         screenForcedMimeType = forceMimeType
@@ -1514,6 +1869,8 @@ class PlayerEngine(
         pendingMetadata = buildMetadata(title, subtitle, artworkUrl)
         screenForcedMimeType = ""
         val expanded = urls.distinct().map { initialCandidate(it) }
+        streamKey = urls.first()
+        hasPlayedThisStream = false
         candidateQueue = expanded.drop(1).toMutableList()
         candidateLive = live
         candidateStartMs = startPositionMs
@@ -1523,9 +1880,23 @@ class PlayerEngine(
         playInternal(expanded.first(), live, startPositionMs, externalSubUrl)
     }
 
-    private fun playInternal(candidate: Candidate, live: Boolean, startPositionMs: Long = 0, externalSubUrl: String = "") {
+    private fun playInternal(
+        candidate: Candidate,
+        live: Boolean,
+        startPositionMs: Long = 0,
+        externalSubUrl: String = "",
+        /** True when this is the watchdog restarting the same stream. */
+        isRecovery: Boolean = false,
+    ) {
         cancelPendingReconnect()
+        cancelPendingRecovery()
         val url = candidate.url
+        if (!isRecovery) recoveryAttempt = 0
+        // Same channel keeps its recovery history across restarts and URL
+        // shapes; a new channel starts at the bottom of the ladder. The key is
+        // what the screen asked for, so walking the fallback chain is still
+        // the same channel.
+        watchdog.beginStream(streamKey ?: url)
         lastUrl = url
         vlcFallbackUrl.value = null
         currentCandidate = candidate
@@ -1612,10 +1983,42 @@ class PlayerEngine(
                 ))
             }
         }
-        player.setMediaItem(builder.build(), if (startPositionMs > 0) startPositionMs else C.TIME_UNSET)
-        player.prepare()
+        val item = builder.build()
+        // Hang up on the previous stream's sockets before this one dials. See
+        // ZapSequencer: on a one-connection Xtream line, the old segment
+        // request or TS read still in flight when the new one lands is two
+        // connections, and the panel answers 458 or bans the line.
+        val previousSession = callSession
+        val tag = calls.begin(
+            channelId = streamKey ?: url,
+            streamType = if (live) "live" else "vod",
+            attempt = recoveryAttempt + 1,
+            nowMs = System.currentTimeMillis(),
+        )
+        callSession = tag.session
+        cancelledOnLastZap = ZapSequencer(
+            calls = { session -> calls.cancel(session) },
+            player = object : ZapSequencer.Switches {
+                override fun stopAndClear() {
+                    player.stop()
+                    player.clearMediaItems()
+                }
+                override fun load() {
+                    player.setMediaItem(item, if (startPositionMs > 0) startPositionMs else C.TIME_UNSET)
+                }
+                override fun prepare() = player.prepare()
+            },
+        ).switch(previousSession)
         player.playWhenReady = true
     }
+
+    /**
+     * What identifies "the same stream" to the watchdog.
+     *
+     * Set by [play] and [playCandidates] from the first URL they were given, so
+     * every candidate and every restart of one channel shares a key.
+     */
+    private var streamKey: String? = null
 
     /** Enable/disable loudness normalization via Android's LoudnessEnhancer. */
     fun setLoudnessOn(on: Boolean) {
@@ -1946,8 +2349,33 @@ class PlayerEngine(
         }
     }
 
+    /**
+     * Media3's scrubbing mode while a film's seek bar is being dragged.
+     *
+     * With it on, a seek skips work a scrub does not need — it does not wait
+     * for the decoder to flush and catch up to an exact frame, and it reuses
+     * the decoder across seeks — so the picture follows the thumb instead of
+     * lagging a second behind it. Off again on release, so the final seek is a
+     * normal, exact one. Never on live: there is nothing to scrub.
+     */
+    fun setScrubbing(active: Boolean) {
+        if (isLiveStream && active) return
+        runCatching {
+            if (player.isScrubbingModeEnabled != active) player.setScrubbingModeEnabled(active)
+        }
+    }
+
+    /** One preview seek during a scrub. A no-op outside scrubbing mode. */
+    fun scrubTo(positionMs: Long) {
+        runCatching { if (player.isScrubbingModeEnabled) player.seekTo(positionMs.coerceAtLeast(0L)) }
+    }
+
     fun releaseStreamAndConnections() {
         cancelPendingReconnect()
+        cancelPendingRecovery()
+        // Cancel first: evicting the pool only reaches idle sockets, and the
+        // one that holds the line's session is the one still reading.
+        runCatching { calls.cancelAll() }
         runCatching {
             player.stop()
             player.clearMediaItems()
@@ -1961,12 +2389,16 @@ class PlayerEngine(
         loudness?.release(); loudness = null
         dialogueFx?.release(); dialogueFx = null
         diagScope.cancel()
+        runCatching { calls.cancelAll() }
         player.release()
     }
 
     private companion object {
         /** Reconnect attempts before a stream is declared dead. */
         const val MAX_LIVE_RECONNECTS = 8
+
+        /** How often the watchdog samples the player. */
+        const val WATCHDOG_TICK_MS = 1_000L
 
         // How long a stall is tolerated now lives in LiveRecovery, which has
         // an answer for VOD as well — this class had only the live one, which
