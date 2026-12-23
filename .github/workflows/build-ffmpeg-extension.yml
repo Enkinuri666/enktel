@@ -39,9 +39,9 @@ on:
         type: string
         default: ''
       ffmpeg_branch:
-        description: 'FFmpeg release branch'
+        description: 'FFmpeg tag to build. The default is pinned to an exact commit, checked after the clone; any other tag is built as given and its commit is printed.'
         type: string
-        default: 'release/6.0'
+        default: 'n6.0.1'
       api_level:
         description: 'Android API level to compile against. Must not exceed the app minSdk (23). The script builds every ABI itself.'
         type: string
@@ -49,7 +49,7 @@ on:
       decoders:
         description: 'FFmpeg decoders to enable. ac3/eac3/dca/mlp/truehd are the patent-encumbered ones.'
         type: string
-        default: 'vorbis opus flac alac pcm_mulaw pcm_alaw mp3 aac ac3 eac3 dca mlp truehd'
+        default: 'ac3 eac3 dca truehd mlp mp3 aac_latm flac alac'
       commit_branch:
         description: 'Branch to commit the AAR to. Empty means build only, which is the default because a 3 MB binary should not land in the repo by accident.'
         type: string
@@ -95,9 +95,15 @@ jobs:
           fi
           {
             echo "ref=$REF"
-            echo "ffmpeg=${IN_FFMPEG:-release/6.0}"
+            echo "ffmpeg=${IN_FFMPEG:-n6.0.1}"
             echo "api=${IN_API:-23}"
-            echo "decoders=${IN_DECODERS:-vorbis opus flac alac pcm_mulaw pcm_alaw mp3 aac ac3 eac3 dca mlp truehd}"
+            # Only what the platform cannot be relied on for. AAC, Opus,
+            # Vorbis and PCM are decoded by every Android device's own
+            # MediaCodec, which the HW+ mode asks first anyway; carrying them
+            # here only made the library bigger. aac_latm is the AAC framing
+            # DVB broadcasts use in MPEG-TS, which the platform AAC decoder
+            # does not take.
+            echo "decoders=${IN_DECODERS:-ac3 eac3 dca truehd mlp mp3 aac_latm flac alac}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Check out androidx/media
@@ -163,12 +169,27 @@ jobs:
           echo "--- where it expects ffmpeg to be ---"
           grep -n 'FFMPEG_MODULE_PATH' "$JNI/build_ffmpeg.sh" | head -10
 
+      # Pinned. A release *branch* moves, so two runs of this workflow could
+      # build two different FFmpegs and nothing would say so. The default tag
+      # is checked against the commit it pointed to when it was chosen; a
+      # tag that has been moved fails the build rather than being trusted.
       - name: Fetch FFmpeg
+        env:
+          FFMPEG_TAG: ${{ steps.cfg.outputs.ffmpeg }}
+          # n6.0.1, the release Media3's decoder_ffmpeg README builds against
+          # (release/6.0), at the commit the tag names.
+          PINNED_TAG: n6.0.1
+          PINNED_COMMIT: c41ff724ede7da657762d61097e26fac296c53bf
         run: |
           cd media/libraries/decoder_ffmpeg/src/main/jni
-          git clone --depth 1 --branch "${{ steps.cfg.outputs.ffmpeg }}" \
+          git clone --depth 1 --branch "$FFMPEG_TAG" \
             https://github.com/FFmpeg/FFmpeg.git ffmpeg
-          echo "FFmpeg at $(git -C ffmpeg describe --tags --always)"
+          GOT="$(git -C ffmpeg rev-parse HEAD)"
+          echo "FFmpeg $FFMPEG_TAG at $GOT"
+          if [ "$FFMPEG_TAG" = "$PINNED_TAG" ] && [ "$GOT" != "$PINNED_COMMIT" ]; then
+            echo "::error::FFmpeg tag $PINNED_TAG now points at $GOT, not the pinned $PINNED_COMMIT." >&2
+            exit 1
+          fi
 
       - name: Build libffmpeg for each ABI
         env:
@@ -189,6 +210,28 @@ jobs:
           # for "$FFMPEG_MODULE_PATH/jni/ffmpeg", and jni lives under src/main.
           # Passing the module root sent it to decoder_ffmpeg/jni/ffmpeg, which
           # does not exist.
+          #
+          # Two changes to Google's script and CMake file before it runs:
+          #
+          #  1. Shared libraries, not static. Media3 links FFmpeg statically
+          #     into libffmpegJNI.so. For a closed-source app, LGPL code is far
+          #     easier to comply with as separate shared libraries a user could
+          #     replace, so FFmpeg ships as libavcodec.so, libavutil.so and
+          #     libswresample.so beside the JNI library. FFmpeg's android target
+          #     already names them without a version suffix, which is what
+          #     Android's packaging needs.
+          #  2. 16 KB page alignment, asked for explicitly rather than left to
+          #     whichever NDK the runner has. Checked after the AAR is built.
+          sed -i 's/--enable-static/--disable-static/; s/--disable-shared/--enable-shared/' build_ffmpeg.sh
+          sed -i 's|--disable-vulkan|--disable-vulkan\n    --extra-ldflags=-Wl,-z,max-page-size=16384|' build_ffmpeg.sh
+          sed -i 's/lib\${ffmpeg_lib}\.a/lib${ffmpeg_lib}.so/; s/^\(\s*\)STATIC$/\1SHARED/' CMakeLists.txt
+          echo "--- patched options ---"
+          grep -n -- '--enable-shared\|--disable-static\|max-page-size' build_ffmpeg.sh
+          grep -n 'SHARED\|\.so' CMakeLists.txt
+          if ! grep -q -- '--enable-shared' build_ffmpeg.sh || grep -q 'lib\${ffmpeg_lib}\.a' CMakeLists.txt; then
+            echo "::error::Could not switch the FFmpeg build to shared libraries; Google's script or CMake file changed shape." >&2
+            exit 1
+          fi
           ./build_ffmpeg.sh \
             "$(cd .. && pwd)" "$NDK" "linux-x86_64" "$API_LEVEL" $DECODERS
           echo "--- produced libraries ---"
@@ -271,6 +314,16 @@ jobs:
             echo "::error::A 64-bit library in the AAR is not 16 KB page aligned." >&2
             exit 1
           fi
+          # FFmpeg must ship as its own shared libraries (see the build step).
+          for lib in libavcodec.so libavutil.so libswresample.so libffmpegJNI.so; do
+            for abi in arm64-v8a armeabi-v7a; do
+              if [ ! -f "aar-check/jni/$abi/$lib" ]; then
+                echo "::error::$abi/$lib is missing from the AAR." >&2
+                find aar-check/jni -name '*.so' >&2
+                exit 1
+              fi
+            done
+          done
 
       - name: Upload the AAR
         uses: actions/upload-artifact@v7

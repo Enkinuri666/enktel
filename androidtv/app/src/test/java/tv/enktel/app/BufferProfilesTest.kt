@@ -161,4 +161,23 @@ class BufferProfilesTest {
             BufferProfiles.LIVE_TARGET_OFFSET_MS <= BufferProfiles.LIVE_MAX_CEILING_MS,
         )
     }
+
+    @Test
+    fun byteCeilingFollowsTheHeap() {
+        // Fire TV Stick Lite: 128 MB heap. A quarter for VOD, a sixth for live.
+        assertEquals(32 * 1024 * 1024, BufferProfiles.targetBufferBytes(128, live = false))
+        assertTrue(BufferProfiles.targetBufferBytes(128, live = true) < BufferProfiles.targetBufferBytes(128, live = false))
+    }
+
+    @Test
+    fun byteCeilingIsClamped() {
+        assertEquals(BufferProfiles.MIN_TARGET_BYTES, BufferProfiles.targetBufferBytes(16, live = true))
+        assertEquals(BufferProfiles.MAX_TARGET_BYTES, BufferProfiles.targetBufferBytes(4096, live = false))
+    }
+
+    @Test
+    fun timeOverridesBytesOnlyWhereMemoryAllows() {
+        assertTrue(BufferProfiles.prioritizeTime(lowRam = false))
+        assertTrue(!BufferProfiles.prioritizeTime(lowRam = true))
+    }
 }

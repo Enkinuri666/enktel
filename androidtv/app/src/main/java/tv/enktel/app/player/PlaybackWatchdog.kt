@@ -147,7 +147,15 @@ class PlaybackWatchdog(
     }
 
     /** Why playback was given up on. */
-    enum class FailReason { AUTH_REJECTED, NOT_FOUND, LINE_IN_USE, TLS, RETRIES_EXHAUSTED }
+    enum class FailReason {
+        AUTH_REJECTED,
+        NOT_FOUND,
+        LINE_IN_USE,
+        TLS,
+        /** Every gateway, relay and proxy refused this location. */
+        GEO_BLOCKED,
+        RETRIES_EXHAUSTED,
+    }
 
     sealed interface Decision {
         /** Nothing to do. */
@@ -507,6 +515,8 @@ class PlaybackWatchdog(
                 "This line is already in use on another device (HTTP 458). Stop playback there, then try again."
             FailReason.TLS ->
                 "The secure connection to the panel failed (certificate or TLS error)."
+            FailReason.GEO_BLOCKED ->
+                "The panel refused this location, and every relay too. Settings → Network takes a proxy or relay."
             FailReason.RETRIES_EXHAUSTED ->
                 "The stream keeps freezing. The panel may be overloaded. Try another channel or come back later."
         }

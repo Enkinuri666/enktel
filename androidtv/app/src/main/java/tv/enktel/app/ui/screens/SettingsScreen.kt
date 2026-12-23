@@ -1381,6 +1381,17 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
             )
             Spacer(Modifier.height(6.dp))
             FocusButton(
+                "Fast channel start: ${if (pbFlags.nonIdrOnLive) "ON" else "off"}",
+                accent = pbFlags.nonIdrOnLive,
+                onClick = { scope.launch { graph.settings.setNonIdrOnLive(!pbFlags.nonIdrOnLive) } },
+            )
+            Text(
+                "Starts a live channel from the first frame that arrives instead of waiting for the " +
+                    "next full picture. Turn off if channels show a second of blocky picture when they start.",
+                color = EnktelTextDim, fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            FocusButton(
                 "Smooth VOD scrubbing: ${if (vodScrubbing) "ON" else "off"}",
                 accent = vodScrubbing,
                 onClick = { scope.launch { graph.settings.setVodScrubbing(!vodScrubbing) } },

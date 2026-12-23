@@ -38,9 +38,12 @@ Fully branded EnkTel OTT player for Android TV and Amazon Fire TV.
 - **Settings → Playback → Playback engine / Experimental**: watchdog, keep surround through HDMI
   changes, VOD scrubbing, audio offload (films only), dynamic scheduling, HTTP/3 for live.
   **Settings → Network → DNS-over-HTTPS**: off, Cloudflare or Quad9, with a fallback to normal DNS.
-- **FFmpeg audio** (`app/libs/media3-decoder-ffmpeg-<media3>.aar`) is LGPL only and built by
-  `.github/workflows/build-ffmpeg-extension.yml`, which refuses GPL/nonfree code and checks 16 KB
-  page alignment. Bumping Media3 means re-running that workflow for the new version.
+- **FFmpeg audio** (`app/libs/media3-decoder-ffmpeg-<media3>.aar`) is LGPL only: AC-3, E-AC-3, DTS,
+  TrueHD/MLP, MP3, LATM AAC, FLAC and ALAC, from FFmpeg n6.0.1 pinned by commit, shipped as separate
+  shared libraries. Built by `.github/workflows/build-ffmpeg-extension.yml`, which refuses GPL/nonfree
+  code and checks 16 KB page alignment. Bumping Media3 means re-running that workflow for the new version.
+- **Background audio** keeps playing with the app in the background through
+  `BackgroundPlaybackService` (a Media3 `MediaSessionService`), only while that setting is on.
 
 ## Build
 ```bash

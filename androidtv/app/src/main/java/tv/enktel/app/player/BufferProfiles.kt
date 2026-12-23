@@ -109,6 +109,41 @@ object BufferProfiles {
     fun allocationChunkBytes(lowRam: Boolean): Int = if (lowRam) 1024 * 1024 else 2 * 1024 * 1024
 
     /**
+     * A ceiling on buffered *bytes*, sized from the app's heap.
+     *
+     * The windows here are in time, and on most streams time is the right
+     * unit. On a 4K remux it is not: thirty seconds of an 80 Mbps film is
+     * 300 MB, and the player holds those bytes on the Java heap — a Fire TV
+     * Stick Lite gives the app about 128 MB of it. Media3's own default target
+     * (about 130 MB for a video track) does not know the heap either.
+     *
+     * A quarter of the heap for VOD, a sixth for live (whose window is short
+     * anyway), clamped to [MIN_TARGET_BYTES] and [MAX_TARGET_BYTES].
+     *
+     * @param memoryClassMb `ActivityManager.memoryClass`, the heap the app is
+     *   given in megabytes
+     */
+    fun targetBufferBytes(memoryClassMb: Int, live: Boolean): Int {
+        val heap = memoryClassMb.coerceAtLeast(16).toLong() * 1024 * 1024
+        val share = if (live) heap / 6 else heap / 4
+        return share.coerceIn(MIN_TARGET_BYTES.toLong(), MAX_TARGET_BYTES.toLong()).toInt()
+    }
+
+    const val MIN_TARGET_BYTES = 16 * 1024 * 1024
+    const val MAX_TARGET_BYTES = 192 * 1024 * 1024
+
+    /**
+     * Whether the time window may override the byte ceiling.
+     *
+     * With `prioritizeTimeOverSizeThresholds`, `DefaultLoadControl` keeps
+     * loading until `minBufferMs` *regardless of bytes* — the right call on a
+     * device with memory to spare, and exactly how a 4K film runs a 1 GB stick
+     * out of heap. So the byte ceiling only binds on low-RAM devices, where
+     * it is the thing standing between a stall and an OutOfMemoryError.
+     */
+    fun prioritizeTime(lowRam: Boolean): Boolean = !lowRam
+
+    /**
      * The window for [profile], adjusted for what is actually playing.
      *
      * @param profile "low" | "balanced" | "large" — "auto" is resolved by the

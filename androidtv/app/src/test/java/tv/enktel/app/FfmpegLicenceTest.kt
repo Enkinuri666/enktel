@@ -4,6 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.zip.ZipFile
 
 /**
  * The bundled FFmpeg decoder has to stay LGPL, because this app is closed
@@ -58,5 +59,26 @@ class FfmpegLicenceTest {
     fun theWorkflowChecksTheGeneratedConfig() {
         assertTrue("#define \$flag 0" in workflow || "CONFIG_GPL" in workflow)
         assertTrue("CONFIG_NONFREE" in workflow)
+    }
+
+    /**
+     * The decoder ships FFmpeg as separate shared libraries, so the LGPL parts
+     * can be swapped. A rebuild that falls back to static linking would drop
+     * libavcodec/libavutil/libswresample from the AAR; this catches that.
+     */
+    @Test
+    fun theCommittedDecoderShipsFfmpegAsSharedLibraries() {
+        val catalog = listOf(File("../gradle/libs.versions.toml"), File("gradle/libs.versions.toml"))
+            .first { it.exists() }.readText()
+        val media3 = Regex("""(?m)^media3\s*=\s*"([^"]+)"""").find(catalog)!!.groupValues[1]
+        val aar = listOf(File("libs"), File("app/libs"))
+            .map { File(it, "media3-decoder-ffmpeg-$media3.aar") }
+            .first { it.exists() }
+        val entries = ZipFile(aar).use { zip -> zip.entries().toList().map { it.name }.toSet() }
+        for (abi in listOf("arm64-v8a", "armeabi-v7a")) {
+            for (lib in listOf("libffmpegJNI", "libavcodec", "libavutil", "libswresample")) {
+                assertTrue("$abi/$lib.so missing from ${aar.name}", "jni/$abi/$lib.so" in entries)
+            }
+        }
     }
 }

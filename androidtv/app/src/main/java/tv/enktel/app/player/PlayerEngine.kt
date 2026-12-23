@@ -182,6 +182,15 @@ class PlayerEngine(
     /** What the stats-for-nerds overlay reads. See [PlaybackDiagnostics]. */
     val diagnostics = MutableStateFlow(PlaybackDiagnostics(flags = flags))
 
+    /** The watchdog's view of the current stream, once a second. */
+    val watchdogState = MutableStateFlow(PlaybackWatchdog.Snapshot())
+
+    /**
+     * Set when playback stopped for good, with the reason as a value. Cleared
+     * when a new stream starts. [error] still carries the sentence to show.
+     */
+    val playbackError = MutableStateFlow<PlaybackError?>(null)
+
     /**
      * The DRM for the item being prepared, or null when it is in the clear.
      *
@@ -647,6 +656,7 @@ class PlayerEngine(
                 act(decision)
             }
             publishDiagnostics()
+            watchdogState.value = watchdog.snapshot
         } catch (_: Throwable) {
             // A sample taken mid-release. The next tick, if there is one, will
             // see a consistent player.
@@ -688,6 +698,8 @@ class PlayerEngine(
         when (decision) {
             PlaybackWatchdog.Decision.None, is PlaybackWatchdog.Decision.Degraded -> Unit
             is PlaybackWatchdog.Decision.Fail -> failStream(
+                decision.reason,
+                decision.httpCode,
                 PlaybackWatchdog.messageFor(decision.reason, decision.httpCode),
             )
             is PlaybackWatchdog.Decision.Recover -> recover(decision)
@@ -778,7 +790,7 @@ class PlayerEngine(
      * say why. Used for the terminal errors and for a watchdog that has run
      * out of attempts.
      */
-    private fun failStream(message: String) {
+    private fun failStream(reason: PlaybackWatchdog.FailReason, httpCode: Int, message: String) {
         cancelPendingReconnect()
         cancelPendingRecovery()
         candidateQueue.clear()
@@ -786,19 +798,25 @@ class PlayerEngine(
         runCatching { player.stop() }
         reconnecting.value = false
         error.value = message
+        playbackError.value = PlaybackError(reason, httpCode, message)
+        watchdogState.value = watchdog.snapshot
     }
 
     /** True when [err] ended playback for good. See [PlaybackWatchdog.terminalFor]. */
     private fun failFastIfTerminal(err: PlaybackException): Boolean {
         val blocked = LiveRecovery.blockedIn(err)
         if (blocked != null) {
-            watchdog.onTerminalError(PlaybackWatchdog.FailReason.AUTH_REJECTED, blocked.httpCode)
-            failStream(blocked.message ?: PlaybackWatchdog.messageFor(PlaybackWatchdog.FailReason.AUTH_REJECTED, blocked.httpCode))
+            watchdog.onTerminalError(PlaybackWatchdog.FailReason.GEO_BLOCKED, blocked.httpCode)
+            failStream(
+                PlaybackWatchdog.FailReason.GEO_BLOCKED,
+                blocked.httpCode,
+                blocked.message ?: PlaybackWatchdog.messageFor(PlaybackWatchdog.FailReason.GEO_BLOCKED, blocked.httpCode),
+            )
             return true
         }
         if (LiveRecovery.certificateFailureIn(err)) {
             watchdog.onTerminalError(PlaybackWatchdog.FailReason.TLS)
-            failStream(PlaybackWatchdog.messageFor(PlaybackWatchdog.FailReason.TLS))
+            failStream(PlaybackWatchdog.FailReason.TLS, 0, PlaybackWatchdog.messageFor(PlaybackWatchdog.FailReason.TLS))
             return true
         }
         val code = LiveRecovery.httpCodeIn(err)
@@ -808,7 +826,7 @@ class PlayerEngine(
         // candidate chain exists for. Terminal only once that chain is empty.
         if (reason == PlaybackWatchdog.FailReason.NOT_FOUND && candidateQueue.isNotEmpty()) return false
         watchdog.onTerminalError(reason, code)
-        failStream(PlaybackWatchdog.messageFor(reason, code))
+        failStream(reason, code, PlaybackWatchdog.messageFor(reason, code))
         return true
     }
 
@@ -830,6 +848,7 @@ class PlayerEngine(
             droppedInWindow = watchdog.snapshot.dropsInWindow,
             bufferedMs = player.totalBufferedDuration.coerceAtLeast(0),
             cacheBytesRead = if (isLiveStream) 0L else VodCache.bytesRead(),
+            cacheMissBytes = if (isLiveStream) 0L else VodCache.networkBytesRead(),
             cacheSizeBytes = if (isLiveStream) 0L else VodCache.sizeBytes(),
             net = PlaybackNetTelemetry.latest.value,
             watchdog = watchdog.snapshot,
@@ -883,9 +902,15 @@ class PlayerEngine(
         // decoding 1080p. Holding a three-minute 4K window there is an OOM
         // rather than a stall, so the ceiling is halved whatever the user
         // picked.
-        val lowRam = (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)
-            ?.isLowRamDevice == true ||
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val lowRam = activityManager?.isLowRamDevice == true ||
             Runtime.getRuntime().maxMemory() < 128L * 1024 * 1024
+        // The heap this app may use, in MB. maxMemory is the truer figure where
+        // the manifest asks for a large heap; take whichever is larger.
+        val memoryClassMb = maxOf(
+            activityManager?.memoryClass ?: 0,
+            (Runtime.getRuntime().maxMemory() / (1024 * 1024)).toInt(),
+        )
         // One engine plays one kind of stream, and `live` is already known here,
         // so only the matching window is needed: a "custom" profile supplies it
         // through vodBuffer/liveBuffer, anything else comes from BufferProfiles.
@@ -915,6 +940,7 @@ class PlayerEngine(
             lowRam = lowRam,
             maxConnections = tv.enktel.app.data.net.LineLimits.maxConnections,
             parallelCeiling = ParallelRangeDataSource.DEFAULT_CONNECTIONS,
+            nonIdrOnLive = flags.nonIdrOnLive,
         )
         // An explicit allocator rather than DefaultLoadControl's own: the
         // default chunk is 64 KB, and on a high-bitrate 4K stream that is a lot
@@ -936,7 +962,12 @@ class PlayerEngine(
             // Time-priority means the player refuses to eat into the buffered window
             // just because we downloaded "enough bytes" — better on high-bitrate 4K
             // where a small byte count still represents seconds of runway.
-            .setPrioritizeTimeOverSizeThresholds(true)
+            // Except on a low-RAM device, where the byte ceiling below has to
+            // bind or a 4K film runs the heap out. See BufferProfiles.prioritizeTime.
+            .setPrioritizeTimeOverSizeThresholds(BufferProfiles.prioritizeTime(lowRam))
+            // A byte ceiling from the heap the app is actually given. See
+            // BufferProfiles.targetBufferBytes.
+            .setTargetBufferBytes(BufferProfiles.targetBufferBytes(memoryClassMb, live))
             .build()
 
         // Same UA as the OkHttp client uses everywhere else — see
@@ -1396,6 +1427,11 @@ class PlayerEngine(
             // fixed tick. Off unless the flag is on: experimental in Media3,
             // and to be A/B'd on budget sticks before it is a default.
             .experimentalSetDynamicSchedulingEnabled(flags.dynamicScheduling)
+            // How long release() waits for the playback thread before giving
+            // up and moving on. Media3's default, written down because older
+            // Fire TV codecs can wedge on teardown and this is what keeps that
+            // from hanging the screen that is closing.
+            .setReleaseTimeoutMs(RELEASE_TIMEOUT_MS)
             .build()
 
         player.addAnalyticsListener(EventLogger())
@@ -1894,7 +1930,10 @@ class PlayerEngine(
         cancelPendingReconnect()
         cancelPendingRecovery()
         val url = candidate.url
-        if (!isRecovery) recoveryAttempt = 0
+        if (!isRecovery) {
+            recoveryAttempt = 0
+            playbackError.value = null
+        }
         // Same channel keeps its recovery history across restarts and URL
         // shapes; a new channel starts at the bottom of the ladder. The key is
         // what the screen asked for, so walking the fallback chain is still
@@ -2393,7 +2432,14 @@ class PlayerEngine(
         dialogueFx?.release(); dialogueFx = null
         diagScope.cancel()
         runCatching { calls.cancelAll() }
-        player.release()
+        // Guarded: some older Fire TV sticks throw from their codec teardown,
+        // and a release that throws must not take the screen leaving the
+        // player down with it. Media3 already bounds how long it waits for the
+        // playback thread (the builder's release timeout, set above), so a
+        // wedged OEM codec costs a log line rather than a hung UI.
+        runCatching { player.stop() }
+        runCatching { player.release() }
+            .onFailure { android.util.Log.w("PlayerEngine", "release failed", it) }
     }
 
     private companion object {
@@ -2402,6 +2448,9 @@ class PlayerEngine(
 
         /** How often the watchdog samples the player. */
         const val WATCHDOG_TICK_MS = 1_000L
+
+        /** See the builder's setReleaseTimeoutMs. */
+        const val RELEASE_TIMEOUT_MS = 500L
 
         // How long a stall is tolerated now lives in LiveRecovery, which has
         // an answer for VOD as well — this class had only the live one, which

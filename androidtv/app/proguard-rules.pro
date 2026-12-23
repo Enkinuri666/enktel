@@ -18,6 +18,15 @@
 # and FfmpegAudioDecoder.growOutputBuffer, not the renderer.
 -keep class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer { *; }
 
+# The JNI side of the same decoder. The AAR's consumer rules keep these today;
+# written down here so a Media3 version that drops or narrows those rules
+# cannot strip the classes libffmpegJNI.so calls back into by name.
+-keep class androidx.media3.decoder.ffmpeg.FfmpegLibrary { *; }
+-keepclasseswithmembernames class androidx.media3.decoder.ffmpeg.** { native <methods>; }
+-keepclassmembers class androidx.media3.decoder.ffmpeg.FfmpegAudioDecoder {
+    private java.nio.ByteBuffer growOutputBuffer(androidx.media3.decoder.SimpleDecoderOutputBuffer, int);
+}
+
 # WebView JavaScript bridge for the trailer player.
 #
 # TrailerScreen hands an anonymous object to addJavascriptInterface and the
