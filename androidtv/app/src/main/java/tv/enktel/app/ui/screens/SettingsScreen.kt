@@ -911,6 +911,33 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
         // (one URL per line) before giving up.
         }
         if (category == "Network") {
+            Spacer(Modifier.height(10.dp))
+            SettingsGroupTitle("DNS-over-HTTPS")
+            val doh by graph.settings.dnsOverHttps
+                .collectAsStateWithLifecycle(initialValue = tv.enktel.app.data.net.SwitchableDns.OFF)
+            Row {
+                listOf(
+                    tv.enktel.app.data.net.SwitchableDns.OFF to "Off",
+                    tv.enktel.app.data.net.SwitchableDns.CLOUDFLARE to "Cloudflare",
+                    tv.enktel.app.data.net.SwitchableDns.QUAD9 to "Quad9",
+                ).forEach { (mode, label) ->
+                    FocusButton(
+                        label,
+                        accent = doh == mode,
+                        onClick = { scope.launch { graph.settings.setDnsOverHttps(mode) } },
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+            }
+            Text(
+                "Looks up the panel's address over an encrypted connection instead of through " +
+                    "your internet provider, which gets past providers that block or slow IPTV " +
+                    "by name. Takes effect straight away. If the resolver can't be reached, " +
+                    "EnkTel goes back to normal DNS rather than stop playing.",
+                color = EnktelTextDim, fontSize = 13.sp,
+            )
+        }
+        if (category == "Network") {
         Spacer(Modifier.height(10.dp))
         SettingsGroupTitle("Backup gateways")
         val backupGw by graph.settings.backupGateways.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -1317,6 +1344,70 @@ fun SettingsScreen(graph: AppGraph, nav: NavHostController) {
                     "that differ between the two builds, and whether a given box handles it well " +
                     "for a given codec is not something the app can detect. Takes effect on the " +
                     "next thing you play.",
+                color = EnktelTextDim, fontSize = 13.sp,
+            )
+        }
+        if (category == "Playback") {
+            Spacer(Modifier.height(10.dp))
+            SettingsGroupTitle("Playback engine")
+            // Kill switches for the device-sensitive parts of playback. Each is
+            // read when the next player is built, like the rest of this page.
+            // See tv.enktel.app.player.PlaybackFeatureFlags.
+            val pbFlags by graph.settings.playbackFlags
+                .collectAsStateWithLifecycle(initialValue = tv.enktel.app.player.PlaybackFeatureFlags())
+            val vodScrubbing by graph.settings.vodScrubbing.collectAsStateWithLifecycle(initialValue = true)
+            FocusButton(
+                "Freeze watchdog: ${if (pbFlags.watchdog) "ON" else "off"}",
+                accent = pbFlags.watchdog,
+                onClick = { scope.launch { graph.settings.setPlaybackWatchdog(!pbFlags.watchdog) } },
+            )
+            Text(
+                "Notices a frozen picture, missing sound or a stream stuck buffering, and " +
+                    "restarts it, then tries another decoder or stream address if it keeps " +
+                    "happening. Turn off only to rule it out when reporting a problem.",
+                color = EnktelTextDim, fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            FocusButton(
+                "Keep surround after HDMI changes: ${if (!pbFlags.reselectOnSinkChange) "ON" else "off"}",
+                accent = !pbFlags.reselectOnSinkChange,
+                onClick = { scope.launch { graph.settings.setReselectOnSinkChange(!pbFlags.reselectOnSinkChange) } },
+            )
+            Text(
+                "On, a TV that briefly reports stereo during a refresh-rate switch cannot drop " +
+                    "5.1 to stereo for the rest of the programme. Turn off if you switch an AV " +
+                    "receiver on after playback starts and want it picked up straight away.",
+                color = EnktelTextDim, fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            FocusButton(
+                "Smooth VOD scrubbing: ${if (vodScrubbing) "ON" else "off"}",
+                accent = vodScrubbing,
+                onClick = { scope.launch { graph.settings.setVodScrubbing(!vodScrubbing) } },
+            )
+            Spacer(Modifier.height(10.dp))
+            SettingsGroupTitle("Experimental")
+            FocusButton(
+                "Audio offload (films only): ${if (pbFlags.audioOffload) "ON" else "off"}",
+                accent = pbFlags.audioOffload,
+                onClick = { scope.launch { graph.settings.setAudioOffload(!pbFlags.audioOffload) } },
+            )
+            FocusButton(
+                "Dynamic scheduling: ${if (pbFlags.dynamicScheduling) "ON" else "off"}",
+                accent = pbFlags.dynamicScheduling,
+                onClick = { scope.launch { graph.settings.setDynamicScheduling(!pbFlags.dynamicScheduling) } },
+            )
+            FocusButton(
+                "HTTP/3 for live (system Cronet): ${if (pbFlags.httpEngineForLive) "ON" else "off"}",
+                accent = pbFlags.httpEngineForLive,
+                onClick = { scope.launch { graph.settings.setHttpEngineForLive(!pbFlags.httpEngineForLive) } },
+            )
+            Text(
+                "Off by default and safe to leave off. Audio offload hands film audio to the " +
+                    "TV's sound chip to save power. Dynamic scheduling lets the player sleep " +
+                    "between frames. HTTP/3 uses Android's own network stack on Android 14+ and " +
+                    "skips EnkTel's one-connection safety, so don't use it on a single-connection line. " +
+                    "Each takes effect on the next thing you play.",
                 color = EnktelTextDim, fontSize = 13.sp,
             )
         }
@@ -2066,11 +2157,11 @@ internal data class SettingsCategory(
 internal val SETTINGS_CATEGORIES = listOf(
     SettingsCategory("Accounts", Icons.Rounded.AccountCircle, "Portal, status, expiry, devices", "login logout connection subscription check"),
     SettingsCategory("Playlists", Icons.AutoMirrored.Rounded.PlaylistPlay, "Accounts, sources, catalogue sync", "m3u xtream url import refresh tmdb enrich metadata epg guide source trailer"),
-    SettingsCategory("Playback", Icons.Rounded.PlayCircle, "Buffering, decoder, subtitles, audio", "buffer decoder hardware subtitle caption audio track aspect ratio zoom stretch sleep timer dialogue boost loudness tunneling pip picture in picture format hls mpeg-ts stream"),
+    SettingsCategory("Playback", Icons.Rounded.PlayCircle, "Buffering, decoder, subtitles, audio", "buffer decoder hardware subtitle caption audio track aspect ratio zoom stretch sleep timer dialogue boost loudness tunneling pip picture in picture format hls mpeg-ts stream watchdog freeze offload scheduling http3 scrubbing surround"),
     SettingsCategory("Recording", Icons.Rounded.FiberManualRecord, "DVR, storage, padding, downloads", "dvr record download folder storage padding prefix suffix wifi only"),
     SettingsCategory("Sports & Voice", Icons.Rounded.SportsSoccer, "Scores, teams, Match Center, Enki", "scores livescore thesportsdb teams follow match centre voice wake word assistant discord companion"),
     SettingsCategory("Parental", Icons.Rounded.Lock, "PIN, kids mode, locked categories", "pin lock kids mode child adult hide category password"),
-    SettingsCategory("Network", Icons.Rounded.Language, "Guide offset, user agent, gateways", "epg offset user agent proxy relay gateway real-debrid vpn host backup"),
+    SettingsCategory("Network", Icons.Rounded.Language, "Guide offset, user agent, gateways", "epg offset user agent proxy relay gateway real-debrid vpn host backup dns doh dns-over-https"),
     SettingsCategory("Appearance", Icons.Rounded.Palette, "Theme, text size, startup", "theme dark light colour text size scale opacity startup boot ui sounds language simple menu"),
     SettingsCategory("About", Icons.Rounded.Info, "Version, diagnostics, support", "version update diagnostics panel doctor speed test system monitor support"),
 )

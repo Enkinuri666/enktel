@@ -17,10 +17,25 @@ tvMaterial = "1.1.0"
 activityCompose = "1.13.0"
 lifecycle = "2.11.0"
 navigation = "2.9.8"
-media3 = "1.11.1"
+# Media3 1.11.2 (2026-12-15): one fix on top of 1.11.1, for consecutive
+# offloaded audio tracks polling AudioTrack timestamps at 10 s and losing up to
+# ten seconds of reported position across the transition.
+#
+# 1.12.0-rc02 (2026-12-21) is the next step and is deliberately not taken,
+# for the reason at the top of this file. What it would bring, and what it
+# costs, is written up in player/PlaybackFeatureFlags.kt: DTS-HD passthrough
+# AudioTrack re-init (#3487), the offload position freeze (#3546), the
+# immediate playback-loop wake on async MediaCodec errors, Media3's Flags
+# registry and canary mode, FLAG_METADATA_RENDERER_DURATION_TO_PROGRESS, and
+# AudioTrack.Builder.setCodecProvenance on API 37. FrameExtractor moves to
+# media3-inspector-frame there; this app does not use it.
+#
+# The FFmpeg decoder AAR in app/libs is built against exactly this version.
+# Change one and build-apk.yml refuses the build until the other matches.
+media3 = "1.11.2"
 room = "2.8.4"
 datastore = "1.2.1"
-okhttp = "5.5.0"
+okhttp = "5.5.1"
 libvlc = "3.7.8"
 serializationJson = "1.11.0"
 coil = "3.5.0"
@@ -68,6 +83,9 @@ room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+# DNS-over-HTTPS, for viewers whose ISP blocks or throttles panels by name.
+# See data/net/SwitchableDns. Same version as okhttp, always.
+okhttp-dnsoverhttps = { group = "com.squareup.okhttp3", name = "okhttp-dnsoverhttps", version.ref = "okhttp" }
 libvlc-all = { group = "org.videolan.android", name = "libvlc-all", version.ref = "libvlc" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }

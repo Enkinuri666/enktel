@@ -182,6 +182,10 @@ object HttpProfiles {
             .connectionPool(
                 ConnectionPool(STREAM_IDLE_CONNECTIONS, STREAM_KEEPALIVE_MIN, TimeUnit.MINUTES),
             )
+            // DNS, connect, TLS and time-to-first-byte for playback calls, for
+            // the stats overlay. Only calls PlaybackCalls tagged are measured;
+            // everything else on this client gets EventListener.NONE.
+            .eventListenerFactory(tv.enktel.app.player.PlaybackNetTelemetry.factory)
             .build()
     }
 

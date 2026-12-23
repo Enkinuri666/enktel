@@ -3,6 +3,7 @@ package tv.enktel.app.player
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 
@@ -303,6 +304,7 @@ object LiveRecovery {
     class VodLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
 
         override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            if (isTerminalLoadError(loadErrorInfo.exception)) return C.TIME_UNSET
             val base = super.getRetryDelayMsFor(loadErrorInfo)
             if (base == C.TIME_UNSET) return C.TIME_UNSET
             return vodRetryDelayMs(loadErrorInfo.errorCount)
@@ -341,6 +343,7 @@ object LiveRecovery {
     class LiveLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
 
         override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            if (isTerminalLoadError(loadErrorInfo.exception)) return C.TIME_UNSET
             val base = super.getRetryDelayMsFor(loadErrorInfo)
             if (base == C.TIME_UNSET) return C.TIME_UNSET
             return retryDelayMs(loadErrorInfo.errorCount)
@@ -372,4 +375,75 @@ object LiveRecovery {
      */
     fun retryDelayMs(errorCount: Int): Long =
         (errorCount.coerceAtLeast(1) * RETRY_STEP_MS).coerceAtMost(MAX_RETRY_DELAY_MS)
+
+    // ---- errors no retry will change ---------------------------------------
+
+    /**
+     * Statuses a load must not be retried on, inside the media source or out.
+     *
+     * Both policies above used to retry these like any other bad response:
+     * six quick attempts on live, five slow ones on VOD, and then the engine's
+     * own budget on top. On an expired line every one of those is a refusal
+     * repeated; on a line at its connection cap (Xtream's 458) every one is
+     * another connection opened against a panel that has just said there are
+     * too many, which is how lines get banned. 404 is not here: on live it is a
+     * segment that rolled off the window, and PlaybackWatchdog.terminalFor
+     * makes it terminal only before anything has played.
+     */
+    val TERMINAL_LOAD_CODES = setOf(
+        PlaybackWatchdog.HTTP_UNAUTHORIZED,
+        PlaybackWatchdog.HTTP_FORBIDDEN,
+        PlaybackWatchdog.HTTP_XTREAM_LINE_IN_USE,
+    )
+
+    /** True when [e] is a load error that retrying cannot fix. */
+    fun isTerminalLoadError(e: Throwable?): Boolean {
+        val code = httpCodeIn(e)
+        return code in TERMINAL_LOAD_CODES || blockedIn(e) != null || certificateFailureIn(e)
+    }
+
+    /** The HTTP status of the first bad response in [e]'s cause chain, or 0. */
+    fun httpCodeIn(e: Throwable?): Int {
+        var t = e
+        var depth = 0
+        while (t != null && depth < 8) {
+            if (t is HttpDataSource.InvalidResponseCodeException) return t.responseCode
+            if (t is tv.enktel.app.data.net.StreamBlockedException) return t.httpCode
+            t = t.cause
+            depth++
+        }
+        return 0
+    }
+
+    /** The end-of-failover refusal in [e]'s chain, if any. */
+    fun blockedIn(e: Throwable?): tv.enktel.app.data.net.StreamBlockedException? {
+        var t = e
+        var depth = 0
+        while (t != null && depth < 8) {
+            if (t is tv.enktel.app.data.net.StreamBlockedException) return t
+            t = t.cause
+            depth++
+        }
+        return null
+    }
+
+    /**
+     * A certificate the device will not trust, or a host that does not match
+     * it. Deterministic: the same certificate is presented on every attempt.
+     * A generic `SSLException` is not here — a handshake cut short by a bad
+     * network is worth retrying.
+     */
+    fun certificateFailureIn(e: Throwable?): Boolean {
+        var t = e
+        var depth = 0
+        while (t != null && depth < 8) {
+            if (t is javax.net.ssl.SSLPeerUnverifiedException ||
+                t is java.security.cert.CertificateException ||
+                t is java.security.cert.CertPathValidatorException
+            ) return true
+            t = t.cause
+            depth++
+        }
+        return false
+    }
 }

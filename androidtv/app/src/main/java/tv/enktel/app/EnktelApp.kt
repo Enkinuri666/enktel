@@ -97,6 +97,11 @@ class AppGraph(app: Application) {
         // connection is reused and the selector is never consulted. Proxied
         // requests go out on a client of their own instead; see ProxyRoute.
         .proxy(java.net.Proxy.NO_PROXY)
+        // System DNS unless the viewer turned on DNS-over-HTTPS in Settings →
+        // Network. Switchable in place, so turning it on never rebuilds a
+        // client or drops a warm socket; falls back to system DNS if the DoH
+        // resolver itself is unreachable. See SwitchableDns.
+        .dns(tv.enktel.app.data.net.SwitchableDns)
         // Negotiate with old panels *and* old devices.
         //
         // MODERN_TLS alone (OkHttp's default) restricts the cipher list, and
@@ -300,6 +305,9 @@ class AppGraph(app: Application) {
         }
         bgScope.launch {
             settings.customUserAgent.collect { userAgentOverride = it }
+        }
+        bgScope.launch {
+            settings.dnsOverHttps.collect { tv.enktel.app.data.net.SwitchableDns.mode = it }
         }
         // Follow the active provider's agent, so switching line switches it.
         bgScope.launch {

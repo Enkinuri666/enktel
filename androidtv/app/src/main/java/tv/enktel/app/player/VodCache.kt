@@ -31,6 +31,22 @@ object VodCache {
 
     @Volatile private var cache: SimpleCache? = null
 
+    /** Bytes served from disk instead of the network, this process. */
+    private val cachedBytesRead = java.util.concurrent.atomic.AtomicLong(0)
+
+    fun bytesRead(): Long = cachedBytesRead.get()
+
+    /** What the cache holds right now; 0 before it has been opened. */
+    fun sizeBytes(): Long = runCatching { cache?.cacheSpace ?: 0L }.getOrDefault(0L)
+
+    private val listener = object : CacheDataSource.EventListener {
+        override fun onCachedBytesRead(cacheSizeBytes: Long, cachedBytesRead: Long) {
+            this@VodCache.cachedBytesRead.addAndGet(cachedBytesRead)
+        }
+
+        override fun onCacheIgnored(reason: Int) = Unit
+    }
+
     fun get(context: Context, lowRam: Boolean): SimpleCache =
         cache ?: synchronized(this) {
             cache ?: SimpleCache(
@@ -47,4 +63,5 @@ object VodCache {
             .setCache(get(context, lowRam))
             .setUpstreamDataSourceFactory(upstream)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            .setEventListener(listener)
 }
