@@ -74,6 +74,13 @@ data class PlaybackFeatureFlags(
     /** The stall watchdog. On by default; the toggle is a kill switch. */
     val watchdog: Boolean = true,
     /**
+     * Start a live MPEG-TS stream (raw or inside HLS) from a non-IDR frame
+     * instead of waiting for the next keyframe. On by default: a channel
+     * change shows picture a GOP sooner. The toggle is for a panel whose
+     * encoder makes that start visibly macroblocked for a second.
+     */
+    val nonIdrOnLive: Boolean = true,
+    /**
      * Live only: play through Android's built-in `HttpEngine` (Cronet, with
      * HTTP/2 and HTTP/3 over QUIC) instead of OkHttp, on API 34+ devices with
      * the S extension at 7 or higher. Experimental, off by default: it gives

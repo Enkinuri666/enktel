@@ -30,6 +30,8 @@ data class PlaybackDiagnostics(
     val bufferedMs: Long = 0,
     /** Bytes served from the VOD disk cache this session; 0 on live. */
     val cacheBytesRead: Long = 0,
+    /** Bytes VOD had to fetch from the network: cache misses. 0 on live. */
+    val cacheMissBytes: Long = 0,
     /** Bytes the cache currently holds. */
     val cacheSizeBytes: Long = 0,
     val net: PlaybackNetTelemetry.Reading = PlaybackNetTelemetry.Reading(),
@@ -50,3 +52,19 @@ data class PlaybackDiagnostics(
         }
     }
 }
+
+/**
+ * Why playback stopped for good, as a value rather than a sentence.
+ *
+ * [PlayerEngine.error] carries the sentence the screens already show. This
+ * carries what a screen needs to *act* — an expired line wants a "Renew"
+ * button, a line in use wants "stop it on the other device", a geo-block wants
+ * the network settings — without parsing English.
+ */
+data class PlaybackError(
+    val reason: PlaybackWatchdog.FailReason,
+    /** The HTTP status behind it, or 0 when there was none. */
+    val httpCode: Int,
+    val message: String,
+)
+

@@ -61,6 +61,7 @@ class SettingsStore(private val context: Context) {
     private val PB_RESELECT_ON_SINK_CHANGE = booleanPreferencesKey("pb_reselect_on_sink_change")
     private val PB_HTTP_ENGINE_LIVE = booleanPreferencesKey("pb_http_engine_live")
     private val PB_VOD_SCRUBBING = booleanPreferencesKey("pb_vod_scrubbing")
+    private val PB_NON_IDR_LIVE = booleanPreferencesKey("pb_non_idr_live")
 
     /** DNS-over-HTTPS resolver: "off" | "cloudflare" | "quad9". See SwitchableDns. */
     private val DNS_OVER_HTTPS = stringPreferencesKey("dns_over_https")
@@ -447,6 +448,7 @@ class SettingsStore(private val context: Context) {
             audioOffload = it[PB_AUDIO_OFFLOAD] ?: false,
             reselectOnSinkChange = it[PB_RESELECT_ON_SINK_CHANGE] ?: false,
             httpEngineForLive = it[PB_HTTP_ENGINE_LIVE] ?: false,
+            nonIdrOnLive = it[PB_NON_IDR_LIVE] ?: true,
         )
     }
 
@@ -841,6 +843,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setReselectOnSinkChange(v: Boolean) = context.dataStore.edit { it[PB_RESELECT_ON_SINK_CHANGE] = v }
     suspend fun setHttpEngineForLive(v: Boolean) = context.dataStore.edit { it[PB_HTTP_ENGINE_LIVE] = v }
     suspend fun setVodScrubbing(v: Boolean) = context.dataStore.edit { it[PB_VOD_SCRUBBING] = v }
+    suspend fun setNonIdrOnLive(v: Boolean) = context.dataStore.edit { it[PB_NON_IDR_LIVE] = v }
     suspend fun setDnsOverHttps(v: String) = context.dataStore.edit { it[DNS_OVER_HTTPS] = v }
     suspend fun setRelayPlayback(v: Boolean) = context.dataStore.edit { it[RELAY_PLAYBACK] = v }
     suspend fun setRelayBase(v: String) = context.dataStore.edit { it[RELAY_BASE] = v.trim() }

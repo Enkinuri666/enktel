@@ -24,6 +24,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Background audio: keeps a live channel or film playing with the app
+         in the background, only while that setting is on. See
+         player/BackgroundPlaybackService. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Starts a scheduled recording at its time with the app closed. An exact
          alarm is one of the few things Android 12+ lets start a foreground
@@ -103,5 +107,19 @@
             android:name=".data.share.LanShareService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Background audio. Exported with the MediaSessionService action so
+             the system's media controls (the Fire TV overlay, the lock screen,
+             Bluetooth and assistant controllers) can reach the session, the
+             same audience the in-app MediaSession already answers. Runs only
+             while the Background audio setting is on. -->
+        <service
+            android:name=".player.BackgroundPlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

@@ -36,6 +36,26 @@ object VodCache {
 
     fun bytesRead(): Long = cachedBytesRead.get()
 
+    /** Bytes the cache had to fetch from the network, this process: misses. */
+    private val networkBytes = java.util.concurrent.atomic.AtomicLong(0)
+
+    fun networkBytesRead(): Long = networkBytes.get()
+
+    /** Counts what the upstream actually pulls off the network. */
+    private val missCounter = object : androidx.media3.datasource.TransferListener {
+        override fun onTransferInitializing(source: DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
+        override fun onTransferStart(source: DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
+        override fun onBytesTransferred(
+            source: DataSource,
+            dataSpec: androidx.media3.datasource.DataSpec,
+            isNetwork: Boolean,
+            bytesTransferred: Int,
+        ) {
+            if (isNetwork) networkBytes.addAndGet(bytesTransferred.toLong())
+        }
+        override fun onTransferEnd(source: DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
+    }
+
     /** What the cache holds right now; 0 before it has been opened. */
     fun sizeBytes(): Long = runCatching { cache?.cacheSpace ?: 0L }.getOrDefault(0L)
 
@@ -61,7 +81,9 @@ object VodCache {
     fun wrap(context: Context, upstream: DataSource.Factory, lowRam: Boolean): DataSource.Factory =
         CacheDataSource.Factory()
             .setCache(get(context, lowRam))
-            .setUpstreamDataSourceFactory(upstream)
+            .setUpstreamDataSourceFactory {
+                upstream.createDataSource().also { it.addTransferListener(missCounter) }
+            }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
             .setEventListener(listener)
 }

@@ -138,7 +138,20 @@ class PlaybackSession(
 
     private var engineRef: PlayerEngine? = null
 
+    /** The "Background audio" setting, mirrored for [attachMediaSession]. */
+    @Volatile
+    private var backgroundAudio = false
+
     init {
+        // Background audio needs a foreground service to survive Fire OS
+        // reclaiming the process; see BackgroundPlaybackService. Kept in step
+        // with the setting so turning it off ends the service at once.
+        scope.launch {
+            settings.backgroundAudio.collect { on ->
+                backgroundAudio = on
+                BackgroundPlaybackService.sync(app, sessionRef, on)
+            }
+        }
         scope.launch {
             val baseFlow = combine(
                 settings.bufferProfile,
@@ -387,6 +400,7 @@ class PlaybackSession(
         // Session first: it holds a reference to the player, and releasing the
         // player out from under a live session is how you get a controller
         // talking to a dead object.
+        BackgroundPlaybackService.stop(app)
         runCatching { sessionRef?.release() }
         sessionRef = null
         engineRef?.let {
@@ -422,11 +436,11 @@ class PlaybackSession(
      * and why asking Alexa what was playing got silence — all of those read a
      * MediaSession, and there was not one.
      *
-     * A bare MediaSession rather than a MediaSessionService: the service form
-     * exists to keep playback alive with a notification after the app is gone,
-     * which is a different feature with a foreground-service obligation
-     * attached. This publishes state and accepts transport commands for as long
-     * as the app is running, which is the whole of what was missing.
+     * A bare MediaSession, which publishes state and accepts transport
+     * commands for as long as the app is running. When the viewer has turned
+     * on Background audio, [BackgroundPlaybackService] also holds it, which is
+     * what keeps playback alive with a notification once the app is in the
+     * background; with the setting off, nothing runs in the background.
      *
      * Guarded, and deliberately so. A session that cannot be built — a
      * duplicate id after a fast rebuild, a manufacturer's media stack in an odd
@@ -443,5 +457,6 @@ class PlaybackSession(
                 .setId("enktel-" + System.nanoTime())
                 .build()
         }
+        BackgroundPlaybackService.sync(app, sessionRef, backgroundAudio)
     }
 }
