@@ -34,6 +34,7 @@ public sealed partial class PlayerView : UserControl
     private long _lastProgressSave;
     private int _upNextCountdown;
     private int _ticks;
+    private Task? _stopping;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _tick;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _hide;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _upNext;
@@ -652,7 +653,7 @@ public sealed partial class PlayerView : UserControl
         _media = null;
         _req = null;
         // Stop can block for a moment while libVLC closes the connection.
-        if (mp != null) Task.Run(() => { mp.Stop(); media?.Dispose(); });
+        if (mp != null) _stopping = Task.Run(() => { try { mp.Stop(); } catch { } media?.Dispose(); });
         AppServices.Downloads?.Hold(false);
         AppServices.Settings.Volume = (int)VolumeSlider.Value;
         AppServices.Store.Save();
@@ -664,9 +665,21 @@ public sealed partial class PlayerView : UserControl
         App.Main?.PlayerClosed();
     }
 
+    /// <summary>
+    /// Releases libVLC for good, on window close or app exit. The order
+    /// matters: disposing the player while a background Stop is still running,
+    /// or while the VideoView still renders into it, crashes the process on
+    /// exit. So wait for any Stop, detach the view, then dispose.
+    /// </summary>
     public void Shutdown()
     {
+        if (_vlc == null && _mp == null) return;
         Stop();
-        try { _mp?.Dispose(); _vlc?.Dispose(); } catch { }
+        try { _stopping?.Wait(TimeSpan.FromSeconds(5)); } catch { }
+        var mp = _mp; var vlc = _vlc;
+        _mp = null; _vlc = null;
+        try { Video.MediaPlayer = null; } catch { }
+        try { mp?.Dispose(); } catch (Exception e) { Log.Error("dispose player", e); }
+        try { vlc?.Dispose(); } catch (Exception e) { Log.Error("dispose libVLC", e); }
     }
 }
