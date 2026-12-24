@@ -34,9 +34,9 @@ public sealed partial class PlayerView : UserControl
     private long _lastProgressSave;
     private int _upNextCountdown;
     private int _ticks;
-    private readonly DispatcherQueueTimer _tick;
-    private readonly DispatcherQueueTimer _hide;
-    private readonly DispatcherQueueTimer _upNext;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _tick;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _hide;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _upNext;
 
     /// <summary>Raised on the UI thread when playback starts (for the self-test).</summary>
     public event EventHandler? PlaybackStarted;

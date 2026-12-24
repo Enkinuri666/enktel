@@ -152,7 +152,7 @@ public sealed partial class SettingsPage : Page
             await mgr.DownloadUpdatesAsync(update, p => DispatcherQueue.TryEnqueue(() => UpdateText.Text = $"Downloading {update.TargetFullRelease.Version}… {p}%"));
             UpdateText.Text = "Restarting to finish the update…";
             App.Main?.Player.Shutdown();
-            mgr.ApplyUpdatesAndRestart(update);
+            mgr.ApplyUpdatesAndRestart(update.TargetFullRelease);
         }
         catch (Exception ex) { UpdateText.Text = "Couldn't check for updates: " + ex.Message; Log.Error("update", ex); }
         finally { UpdateButton.IsEnabled = true; UpdateBusy.IsActive = false; }
