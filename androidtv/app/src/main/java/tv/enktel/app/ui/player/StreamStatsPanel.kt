@@ -214,7 +214,7 @@ private fun BufferBar(fill: Float, low: Boolean) {
             .fillMaxWidth()
             .padding(vertical = 2.dp)
             .height(4.dp)
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(percent = 50))
             .background(Color.White.copy(alpha = 0.15f)),
     ) {
         Box(
