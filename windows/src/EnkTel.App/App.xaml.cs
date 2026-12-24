@@ -20,6 +20,8 @@ public partial class App : Application
         InitializeComponent();
         var i = Array.IndexOf(args, "--selftest");
         if (i >= 0 && args.Length > i + 2) SelfTest = new SelfTest(args[i + 1], args[i + 2]);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Services.Log.Error("Unhandled (domain)", e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => { Services.Log.Error("Unobserved task", e.Exception); e.SetObserved(); };
         UnhandledException += (_, e) =>
         {
             Services.Log.Error("Unhandled", e.Exception);

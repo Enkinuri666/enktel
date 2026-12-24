@@ -105,6 +105,10 @@ jobs:
           }
           $rows = Get-ChildItem selftest-*.json | ForEach-Object { $j = Get-Content $_ | ConvertFrom-Json; "| $($j.clip) | $(if ($j.pass) {'pass'} else {'**fail** ' + $j.note}) | $($j.decodedVideo) | $($j.decodedAudio) | $($j.displayedPictures) |" }
           @("### The app's own player on the Windows runner", "", "| Clip | Result | Video frames decoded | Audio blocks decoded | Pictures shown |", "|---|---|---|---|---|") + $rows | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          $logs = Join-Path $env:LOCALAPPDATA 'EnkTel/logs'
+          if (Test-Path $logs) { Write-Host '--- app log ---'; Get-ChildItem $logs -Filter *.log | Get-Content | Select-Object -Last 80 | Write-Host }
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match 'EnkTel' } | Select-Object -First 4 | ForEach-Object { Write-Host '--- Windows event ---'; Write-Host $_.Message }
           if ($failed.Count -gt 0) { Write-Error "Self-test failed: $($failed -join ', ')"; exit 1 }
 
       - name: Pack the installer (Velopack)
