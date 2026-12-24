@@ -77,6 +77,9 @@ class PlaybackPipelineTest {
     fun backBufferOnlyForVod() {
         assertEquals(0, live().backBufferMs)
         assertEquals(60_000, vod().backBufferMs)
+        // Where the byte ceiling binds, a long back buffer would use it up.
+        assertEquals(PlaybackPipeline.LOW_RAM_VOD_BACK_BUFFER_MS, vod(lowRam = true).backBufferMs)
+        assertEquals(0, live(lowRam = true).backBufferMs)
     }
 
     @Test

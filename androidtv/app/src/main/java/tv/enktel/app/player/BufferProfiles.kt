@@ -117,17 +117,32 @@ object BufferProfiles {
      * Stick Lite gives the app about 128 MB of it. Media3's own default target
      * (about 130 MB for a video track) does not know the heap either.
      *
-     * A quarter of the heap for VOD, a sixth for live (whose window is short
-     * anyway), clamped to [MIN_TARGET_BYTES] and [MAX_TARGET_BYTES].
+     * Only on a low-RAM device. Media3 counts the back buffer against this
+     * figure too, and VOD keeps 60 s behind the playhead: in 1.112.0 the
+     * ceiling applied everywhere, so on a Fire TV Cube or a phone a 1080p film
+     * filled a quarter of the heap with what had already been watched, and
+     * the player only ever kept its minimum (20-30 s) ready ahead instead of
+     * the two minutes 1.111.0 kept. Films froze and buffered on any dip in
+     * the line. Everywhere else the answer is [NO_BYTE_CEILING], Media3's own
+     * target, as before 1.112.0.
+     *
+     * On a low-RAM device: a quarter of the heap for VOD, a sixth for live
+     * (whose window is short anyway), clamped to [MIN_TARGET_BYTES] and
+     * [MAX_TARGET_BYTES]. PlaybackPipeline keeps the back buffer short there
+     * so the ceiling goes to what is ahead of the playhead.
      *
      * @param memoryClassMb `ActivityManager.memoryClass`, the heap the app is
      *   given in megabytes
      */
-    fun targetBufferBytes(memoryClassMb: Int, live: Boolean): Int {
+    fun targetBufferBytes(memoryClassMb: Int, live: Boolean, lowRam: Boolean): Int {
+        if (!lowRam) return NO_BYTE_CEILING
         val heap = memoryClassMb.coerceAtLeast(16).toLong() * 1024 * 1024
         val share = if (live) heap / 6 else heap / 4
         return share.coerceIn(MIN_TARGET_BYTES.toLong(), MAX_TARGET_BYTES.toLong()).toInt()
     }
+
+    /** Media3 sizes the target from the selected tracks. Equal to `C.LENGTH_UNSET`. */
+    const val NO_BYTE_CEILING = -1
 
     const val MIN_TARGET_BYTES = 16 * 1024 * 1024
     const val MAX_TARGET_BYTES = 192 * 1024 * 1024
