@@ -6,7 +6,7 @@
     CI overrides it with -p:Version=... from the release tag.
   -->
   <PropertyGroup>
-    <Version>1.112.0</Version>
+    <Version>1.112.1</Version>
     <Company>EnkTel IPTV</Company>
     <Product>EnkTel IPTV for Windows</Product>
     <Copyright>© 2026 EnkTel IPTV</Copyright>
