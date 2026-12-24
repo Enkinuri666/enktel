@@ -1382,13 +1382,9 @@ private fun StatsOverlay(
     modifier: Modifier,
 ) {
     val s by statsFlow.collectAsStateWithLifecycle()
-    Column(
-        modifier
-            .background(Color.Black.copy(0.75f), RoundedCornerShape(12.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Text("STREAM STATS", color = EnktelBlue, fontSize = 11.sp, fontWeight = FontWeight.Black)
+    // The frame and the number formats are shared with the films and series
+    // overlay (VodStatsOverlay), so the two read as one tool.
+    tv.enktel.app.ui.player.StatsPanel(modifier) {
         // Unknown is "—", not "0". Every other row here already said so; frame
         // rate printed the unset value as a number, and "0fps" on a stream that
         // is visibly playing reads as a fault rather than as missing metadata.
@@ -1398,13 +1394,7 @@ private fun StatsOverlay(
         Text("Bitrate  ${if (s.videoBitrate > 0) "${s.videoBitrate / 1000} kbps" else "—"}", color = Color.White, fontSize = 12.sp)
         // Six figures of kbps is not a readable number. Anything at or above
         // 10 Mbps reads as Mbps, which is how a person would say it.
-        val net = s.bandwidthEstimate
-        val netLabel = when {
-            net <= 0 -> "—"
-            net >= 10_000_000 -> "%.0f Mbps".format(net / 1_000_000.0)
-            net >= 1_000_000 -> "%.1f Mbps".format(net / 1_000_000.0)
-            else -> "${net / 1000} kbps"
-        }
+        val netLabel = tv.enktel.app.player.StatsFormat.bitrate(s.bandwidthEstimate)
         Text("Network  $netLabel est.", color = Color.White, fontSize = 12.sp)
         // The buffer, and — when it is being rebuilt — what is being done
         // about it. A live cushion that is recovering and a connection that is

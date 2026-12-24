@@ -40,6 +40,18 @@ data class PlaybackDiagnostics(
     val flags: PlaybackFeatureFlags = PlaybackFeatureFlags(),
     /** How many calls the last channel change cancelled. */
     val cancelledOnLastZap: Int = 0,
+    /** What the video track declares it needs, bits per second; 0 when it declares nothing. */
+    val videoBitrate: Int = 0,
+    val audioChannels: Int = 0,
+    val audioSampleRate: Int = 0,
+    /** The buffer window in force: what the player refills to, and the most it holds. */
+    val bufferMinMs: Int = 0,
+    val bufferMaxMs: Int = 0,
+    /** What films and series are actually downloading, bits per second; 0 on live. */
+    val downloadBps: Long = 0,
+    /** Start-up time, waits after seeks and stalls in steady playback. See [StallLog]. */
+    val stalls: StallLog.Snapshot = StallLog.Snapshot(),
+    val live: Boolean = false,
 ) {
     companion object {
         /** Media3 `C.COLOR_TRANSFER_*` to a label. Mirrored, so this stays pure. */

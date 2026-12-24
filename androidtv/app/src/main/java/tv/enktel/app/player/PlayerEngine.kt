@@ -177,7 +177,21 @@ class PlayerEngine(
     private var videoMime = ""
     private var audioMime = ""
     private var videoHdr = ""
+    private var videoBitrate = 0
+    private var audioChannels = 0
+    private var audioSampleRate = 0
     private var cancelledOnLastZap = 0
+
+    /** Every wait on the current stream, by cause. See [StallLog]. */
+    private val stallLog = StallLog()
+
+    // Download rate for films and series, from the VOD cache's network byte
+    // counter. The bandwidth meter only reports when a transfer ends, and a
+    // progressive film is one transfer that can last the whole evening, so
+    // its estimate goes stale exactly when it is wanted.
+    private var lastNetBytes = -1L
+    private var lastNetSampleMs = 0L
+    private var downloadBps = 0L
 
     /** What the stats-for-nerds overlay reads. See [PlaybackDiagnostics]. */
     val diagnostics = MutableStateFlow(PlaybackDiagnostics(flags = flags))
@@ -832,6 +846,23 @@ class PlayerEngine(
 
     private fun publishDiagnostics() {
         val st = stats.value
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        if (isLiveStream) {
+            lastNetBytes = -1L
+            downloadBps = 0L
+        } else {
+            val bytes = VodCache.networkBytesRead()
+            val elapsed = nowMs - lastNetSampleMs
+            if (lastNetBytes >= 0 && bytes >= lastNetBytes && elapsed > 0) {
+                val instant = (bytes - lastNetBytes) * 8_000 / elapsed
+                // Smoothed: a parallel-range load arrives in bursts, and the
+                // raw per-second figure jumps between nothing and line rate.
+                downloadBps = if (downloadBps <= 0L) instant else (downloadBps * 6 + instant * 4) / 10
+            }
+            lastNetBytes = bytes
+            lastNetSampleMs = nowMs
+        }
+        val window = activeWindow
         diagnostics.value = PlaybackDiagnostics(
             videoDecoder = videoDecoderName,
             audioDecoder = audioDecoderName,
@@ -855,6 +886,14 @@ class PlayerEngine(
             blacklistedDecoders = DecoderBlacklist.snapshot(),
             flags = flags,
             cancelledOnLastZap = cancelledOnLastZap,
+            videoBitrate = videoBitrate,
+            audioChannels = audioChannels,
+            audioSampleRate = audioSampleRate,
+            bufferMinMs = window?.minMs ?: 0,
+            bufferMaxMs = window?.maxMs ?: 0,
+            downloadBps = downloadBps,
+            stalls = stallLog.snapshot(nowMs),
+            live = isLiveStream,
         )
     }
 
@@ -1479,6 +1518,7 @@ class PlayerEngine(
                 )
                 if (format.frameRate > 0) videoFrameRate.value = format.frameRate
                 videoMime = format.sampleMimeType.orEmpty()
+                videoBitrate = format.bitrate.coerceAtLeast(0)
                 videoHdr = PlaybackDiagnostics.hdrLabel(
                     format.colorInfo?.colorTransfer ?: Format.NO_VALUE,
                     format.sampleMimeType,
@@ -1492,6 +1532,8 @@ class PlayerEngine(
             ) {
                 stats.value = stats.value.copy(audioCodec = format.sampleMimeType.orEmpty().substringAfterLast('/'))
                 audioMime = format.sampleMimeType.orEmpty()
+                audioChannels = format.channelCount.coerceAtLeast(0)
+                audioSampleRate = format.sampleRate.coerceAtLeast(0)
             }
         })
 
@@ -1600,7 +1642,25 @@ class PlayerEngine(
                 }
             }
 
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                    reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+                ) {
+                    stallLog.onSeek(android.os.SystemClock.elapsedRealtime())
+                }
+            }
+
             override fun onPlaybackStateChanged(state: Int) {
+                val stallNow = android.os.SystemClock.elapsedRealtime()
+                when (state) {
+                    Player.STATE_READY -> stallLog.onReady(stallNow)
+                    Player.STATE_BUFFERING -> stallLog.onBuffering(stallNow)
+                    else -> stallLog.onStopped(stallNow)
+                }
                 when (state) {
                     Player.STATE_READY -> {
                         hasPlayedThisStream = true
@@ -1817,6 +1877,7 @@ class PlayerEngine(
         candidateQueue = mutableListOf()
         streamKey = url
         hasPlayedThisStream = false
+        stallLog.beginStream(android.os.SystemClock.elapsedRealtime())
         triedFallback.value = false
         forcedMimeType = forceMimeType
         screenForcedMimeType = forceMimeType
@@ -1910,6 +1971,7 @@ class PlayerEngine(
         val expanded = urls.distinct().map { initialCandidate(it) }
         streamKey = urls.first()
         hasPlayedThisStream = false
+        stallLog.beginStream(android.os.SystemClock.elapsedRealtime())
         candidateQueue = expanded.drop(1).toMutableList()
         candidateLive = live
         candidateStartMs = startPositionMs
