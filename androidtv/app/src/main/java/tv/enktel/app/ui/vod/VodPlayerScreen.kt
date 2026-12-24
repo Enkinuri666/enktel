@@ -160,6 +160,10 @@ fun VodPlayerScreen(
     var showControls by remember { mutableStateOf(true) }
     var controlsTick by remember { mutableIntStateOf(0) }
     var trackMenu by remember { mutableStateOf("") }
+    // Stream stats, the same tool the live player has. Kept across episodes
+    // for as long as the app is open: someone chasing a freeze through a
+    // binge should not have to turn it back on after every roll-over.
+    var showStats by remember { mutableStateOf(VodStatsToggle.on) }
     var speed by remember { mutableFloatStateOf(1f) }
     var aspect by remember { mutableStateOf(AspectMode.FIT) }
     // Remember the Fit/Stretch/Zoom choice across titles and sessions rather than
@@ -477,6 +481,7 @@ fun VodPlayerScreen(
     BackHandler {
         when {
             trackMenu.isNotEmpty() -> trackMenu = ""
+            showStats && !showControls -> { showStats = false; VodStatsToggle.on = false }
             // Back dismisses the card, the same as "Not now" — otherwise the
             // only way out of it was to leave playback entirely.
             nextUpSecs != null && !nextUpCancelled -> { nextUpCancelled = true; nextUpSecs = null }
@@ -884,6 +889,31 @@ fun VodPlayerScreen(
             )
         }
 
+        // ---- Stream stats ---------------------------------------------------
+        // Stays up with the controls hidden, as on live: a freeze happens
+        // during unattended viewing, and that is when the figures are wanted.
+        // Not focusable, so the remote never lands on it; a tap closes it on
+        // a phone.
+        if (showStats) {
+            val vlcUrlForStats by engine.vlcFallbackUrl.collectAsStateWithLifecycle()
+            val fellBack by engine.triedFallback.collectAsStateWithLifecycle()
+            val sourceNote = when {
+                vlcUrlForStats != null -> "LibVLC is playing this; figures below are Media3's last"
+                fellBack -> "a fallback address (the first one failed)"
+                else -> ""
+            }
+            tv.enktel.app.ui.player.VodStatsOverlay(
+                diagnostics = engine.diagnostics,
+                sourceLabel = sourceNote,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 16.dp, end = 16.dp, bottom = 120.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures { showStats = false; VodStatsToggle.on = false }
+                    },
+            )
+        }
+
         // ---- Resumed-from chip ----------------------------------------------
         // Shown briefly after an auto-resume. Says what happened and offers the
         // one action the user might want instead.
@@ -1140,6 +1170,13 @@ fun VodPlayerScreen(
                     item { FocusButton("Quality", onClick = { trackMenu = "video" }) }
                     item { FocusButton("Audio", onClick = { trackMenu = "audio" }) }
                     item { FocusButton("Subs", onClick = { trackMenu = "subs" }) }
+                    item {
+                        FocusButton(if (showStats) "Hide stats" else "Stats", accent = showStats, onClick = {
+                            showStats = !showStats
+                            VodStatsToggle.on = showStats
+                            controlsTick++
+                        })
+                    }
                     if (!isLive) {
                         item {
                             FocusButton("Speed ${tv.enktel.app.player.PlaybackSpeeds.label(speed)}", onClick = {
@@ -1370,4 +1407,14 @@ private fun SeekBar(
             }
         }
     }
+}
+
+/**
+ * Whether the films and series stats overlay is on, for as long as the app
+ * is open. A rolled-over episode mounts a new player screen, and the setting
+ * belongs to the viewer rather than to the episode.
+ */
+internal object VodStatsToggle {
+    @Volatile
+    var on: Boolean = false
 }
