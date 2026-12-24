@@ -60,8 +60,7 @@ public sealed class SelfTest
         catch (Exception e) { Log.Error("selftest report", e); }
         App.ExitCode = pass ? 0 : 1;
         Log.Info($"selftest finished: pass={pass} {note}; shutting down");
-        App.Main?.Player.Shutdown();
-        Log.Info("selftest: player released, exiting");
-        Application.Current.Exit();
+        if (App.Main != null) App.Main.ExitNow(App.ExitCode);
+        else Environment.Exit(App.ExitCode);
     }
 }

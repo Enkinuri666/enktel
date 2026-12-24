@@ -34,13 +34,30 @@ public sealed partial class MainWindow : Window
         Root.KeyboardAccelerators.Add(find);
 
         AppServices.CatalogChanged += (_, _) => DispatcherQueue.TryEnqueue(UpdateAccountLine);
-        Closed += (_, _) => { Player.Shutdown(); AppServices.Downloads?.Dispose(); };
+        Closed += (_, _) => ExitNow(App.ExitCode);
 
         if (App.SelfTest != null) return; // the self-test drives the window itself
 
         var line = AppServices.Store.LoadLine();
         if (line == null) ShowSignIn();
         else _ = OpenLineAsync(line, signedInJustNow: false);
+    }
+
+    /// <summary>
+    /// Saves what needs saving, releases libVLC, and ends the process.
+    ///
+    /// Letting WinUI tear the window down after libVLC has been used crashed
+    /// the process now and then on the CI runner (0xC0000409 in an unloaded
+    /// module: a libVLC or Direct3D thread outliving its DLL). Everything worth
+    /// keeping is on disk by this point, so the process ends here instead.
+    /// </summary>
+    public void ExitNow(int code)
+    {
+        try { Player.Shutdown(); } catch (Exception e) { Log.Error("exit: player", e); }
+        try { AppServices.Downloads?.Dispose(); } catch (Exception e) { Log.Error("exit: downloads", e); }
+        try { AppServices.Store.Save(); } catch { }
+        Log.Info($"exit {code}");
+        Environment.Exit(code);
     }
 
     private void ResizeToFit()
