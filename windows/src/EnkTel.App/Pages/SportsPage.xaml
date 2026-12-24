@@ -1,0 +1,57 @@
+<Page
+    x:Class="EnkTel.App.Pages.SportsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Page.Resources>
+        <DataTemplate x:Key="EventRow">
+            <Grid ColumnSpacing="14" Padding="0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="110" />
+                    <ColumnDefinition Width="64" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding When}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding SportName}" Style="{StaticResource Faint}" />
+                </StackPanel>
+                <Border Grid.Column="1" Height="38" CornerRadius="4" Background="{StaticResource EnkSurfaceHighBrush}" Padding="4">
+                    <Image Source="{Binding Logo, Converter={StaticResource ImgSmall}}" Stretch="Uniform" />
+                </Border>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding ChannelName}" Style="{StaticResource Faint}" />
+                    <ProgressBar Value="{Binding Progress}" Maximum="100" Margin="0,3,0,0" Visibility="{Binding Progress, Converter={StaticResource Visible}}" MaxWidth="320" HorizontalAlignment="Left" Width="320" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </Page.Resources>
+    <Grid Padding="24,16,24,8" RowSpacing="8" ColumnSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal" Spacing="12" Grid.ColumnSpan="2">
+            <TextBlock Text="Sports" Style="{StaticResource PageTitle}" />
+            <Button Click="Refresh_Click" VerticalAlignment="Center" ToolTipService.ToolTip="Refresh"><FontIcon Glyph="&#xE72C;" FontSize="14" /></Button>
+            <ProgressRing x:Name="Busy" IsActive="False" Width="20" Height="20" VerticalAlignment="Center" />
+            <TextBlock x:Name="Status" Style="{StaticResource Faint}" VerticalAlignment="Center" />
+        </StackPanel>
+        <ScrollViewer Grid.Row="1" Grid.ColumnSpan="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled">
+            <StackPanel x:Name="Chips" Orientation="Horizontal" Spacing="6" />
+        </ScrollViewer>
+        <TextBlock Grid.Row="2" Text="On now" Style="{StaticResource SectionTitle}" />
+        <TextBlock Grid.Row="2" Grid.Column="1" Text="Coming up in the next 24 hours" Style="{StaticResource SectionTitle}" />
+        <Border Grid.Row="3" Style="{StaticResource Card}">
+            <ListView x:Name="LiveList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Event_Click" ItemTemplate="{StaticResource EventRow}" />
+        </Border>
+        <Border Grid.Row="3" Grid.Column="1" Style="{StaticResource Card}">
+            <ListView x:Name="UpcomingList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Event_Click" ItemTemplate="{StaticResource EventRow}" />
+        </Border>
+    </Grid>
+</Page>

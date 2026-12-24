@@ -274,7 +274,7 @@ without the full VOD library shows up as a number, not as a support ticket.
 
 ### Stream URLs
 
-Built by the same rules as `pc/src-tauri/src/xtream.rs` and the Android
+Built by the same rules as `windows/src/EnkTel.Core/Xtream/StreamUrls.cs` and the Android
 `StreamUrlResolver` — `/live/{u}/{p}/{id}.m3u8`, `/movie/{u}/{p}/{id}.{ext}`,
 `/series/{u}/{p}/{id}.{ext}`, with the same container fallback chain, since
 panels routinely lie about `container_extension`. Requests go out with the

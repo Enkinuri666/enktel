@@ -1,0 +1,145 @@
+name: Windows app
+
+# Builds and tests EnkTel for Windows (windows/), and makes the installer.
+#
+#   core       - the Xtream Codes engine's unit tests, on Linux (fast).
+#   media      - short test clips in the formats an Eagle 4K line sends.
+#   windows    - on a real Windows runner:
+#                1. the playback probe plays every clip through the bundled
+#                   libVLC and fails the build if any of them doesn't decode;
+#                2. the app is published, self-contained;
+#                3. the app itself is started with --selftest and plays clips
+#                   in its own window, through the real player;
+#                4. Velopack packs the installer (EnkTel-win-Setup.exe), a
+#                   portable zip and the update files.
+#
+# Nothing here publishes a release or touches the update feed. Attaching an
+# installer to a release is attach-windows-build.yml, run by hand.
+
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', '.github/workflows/build-windows.yml']
+  pull_request:
+    branches: [main]
+    paths: ['windows/**', '.github/workflows/build-windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Unit tests
+        run: dotnet test windows/tests/EnkTel.Core.Tests --logger "console;verbosity=normal"
+
+  media:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Make test clips
+        run: bash windows/scripts/make-test-media.sh media
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-media
+          path: media/
+          retention-days: 7
+
+  windows:
+    needs: [core, media]
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v7
+        with:
+          name: test-media
+          path: media
+
+      - name: Playback probe (bundled libVLC, every clip)
+        run: |
+          dotnet run --project windows/src/EnkTel.PlaybackProbe -c Release -- "$pwd/media" "$pwd/probe-report.json"
+          if ($LASTEXITCODE -ne 0) { Write-Error "A clip did not play"; exit 1 }
+
+      - name: Version
+        id: version
+        run: |
+          [xml]$props = Get-Content windows/Directory.Build.props
+          $v = $props.Project.PropertyGroup.Version
+          if ("${{ github.event_name }}" -eq "pull_request") { $v = "$v-pr.${{ github.run_number }}" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Building $v"
+
+      - name: Publish the app
+        run: >
+          dotnet publish windows/src/EnkTel.App/EnkTel.App.csproj -c Release -r win-x64
+          -p:Platform=x64 -p:Version=${{ steps.version.outputs.version }}
+          -o "$pwd/publish"
+
+      - name: Self-test the app (real window, real player)
+        run: |
+          $failed = @()
+          foreach ($clip in @('hevc_ac3_subs.mkv', 'h264_eac3.ts', 'mpeg2_mp2_interlaced.ts')) {
+            $report = "$pwd/selftest-$clip.json"
+            $p = Start-Process -FilePath "$pwd/publish/EnkTel.exe" -ArgumentList @('--selftest', "$pwd/media/$clip", $report) -PassThru
+            if (-not $p.WaitForExit(120000)) { $p.Kill(); $failed += "$clip (hung)"; continue }
+            if (Test-Path $report) { Get-Content $report | Write-Host } else { Write-Host "no report for $clip" }
+            if ($p.ExitCode -ne 0) { $failed += "$clip (exit $($p.ExitCode))" }
+          }
+          $rows = Get-ChildItem selftest-*.json | ForEach-Object { $j = Get-Content $_ | ConvertFrom-Json; "| $($j.clip) | $(if ($j.pass) {'pass'} else {'**fail** ' + $j.note}) | $($j.decodedVideo) | $($j.decodedAudio) | $($j.displayedPictures) |" }
+          @("### The app's own player on the Windows runner", "", "| Clip | Result | Video frames decoded | Audio blocks decoded | Pictures shown |", "|---|---|---|---|---|") + $rows | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          $logs = Join-Path $env:LOCALAPPDATA 'EnkTel/logs'
+          if (Test-Path $logs) { Write-Host '--- app log ---'; Get-ChildItem $logs -Filter *.log | Get-Content | Select-Object -Last 80 | Write-Host }
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match 'EnkTel' } | Select-Object -First 4 | ForEach-Object { Write-Host '--- Windows event ---'; Write-Host $_.Message }
+          if ($failed.Count -gt 0) { Write-Error "Self-test failed: $($failed -join ', ')"; exit 1 }
+
+      - name: Pack the installer (Velopack)
+        run: |
+          dotnet tool install -g vpk --version 1.2.161
+          vpk pack --packId EnkTel --packVersion ${{ steps.version.outputs.version }} --packDir "$pwd/publish" `
+            --mainExe EnkTel.exe --packTitle "EnkTel IPTV" --packAuthors "EnkTel IPTV" `
+            --icon windows/src/EnkTel.App/Assets/enktel.ico --outputDir "$pwd/releases"
+          Get-ChildItem releases | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: enktel-windows-installer
+          path: |
+            releases/EnkTel-win-Setup.exe
+            releases/EnkTel-win-Portable.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: enktel-windows-update-files
+          path: |
+            releases/*.nupkg
+            releases/releases.win.json
+            releases/RELEASES
+            releases/assets.win.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: playback-reports
+          path: |
+            probe-report.json
+            selftest-*.json
+          if-no-files-found: ignore

@@ -12,7 +12,7 @@ anything. Nothing is redrawn, mocked up or traced.
 ```
 docs/screenshots/
 ├── android/   from Robolectric   (mobile + tv flavours)
-├── pc/        from Playwright    (the Tauri app's web layer)
+├── pc/        from Playwright    (the old Tauri app, removed Dec 2026; the WinUI app in windows/ has no harness yet)
 └── web/       from Playwright    (the watch.enktel.tv app)
 ```
 

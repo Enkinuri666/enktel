@@ -1,0 +1,18 @@
+<Project>
+  <!--
+    One version for the whole Windows app. It follows the Android apps'
+    version (androidtv/app/build.gradle.kts), so an installer and an APK
+    give the same answer to "what version are you on?".
+    CI overrides it with -p:Version=... from the release tag.
+  -->
+  <PropertyGroup>
+    <Version>1.112.0</Version>
+    <Company>EnkTel IPTV</Company>
+    <Product>EnkTel IPTV for Windows</Product>
+    <Copyright>© 2026 EnkTel IPTV</Copyright>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

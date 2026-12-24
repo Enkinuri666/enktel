@@ -1,7 +1,7 @@
 /**
  * Xtream Codes `player_api.php` client and URL builders.
  *
- * Deliberately mirrors `pc/src-tauri/src/xtream.rs` — same actions, same
+ * Deliberately mirrors `windows/src/EnkTel.Core/Xtream/XtreamClient.cs` — same actions, same
  * user agent, same stream URL shapes — so a catalog exported here resolves to
  * exactly the URLs the desktop and Android players would build themselves.
  *
@@ -138,7 +138,7 @@ function vodUrls(creds, kind, id, ext) {
 
 // ---- Response normalisers -------------------------------------------------
 // Field names and types vary between panel builds; these flatten the variants
-// into the shapes `pc/src/lib/xtream.ts` already declares.
+// into the shapes `windows/src/EnkTel.Core/Xtream/Models.cs` declares.
 
 const str = (v) => (v === null || v === undefined ? '' : String(v));
 const num = (v) => {
