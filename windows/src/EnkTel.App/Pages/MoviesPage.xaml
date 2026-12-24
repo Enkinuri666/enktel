@@ -1,0 +1,40 @@
+<Page
+    x:Class="EnkTel.App.Pages.MoviesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Padding="24,16,24,8" ColumnSpacing="16">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="240" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <TextBlock Text="Movies" Style="{StaticResource PageTitle}" Margin="0,0,0,12" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <TextBox x:Name="Filter" PlaceholderText="Filter" Width="240" TextChanged="Filter_TextChanged" />
+            <ComboBox x:Name="Sort" Width="170" SelectionChanged="Sort_Changed" SelectedIndex="0">
+                <x:String>Recently added</x:String>
+                <x:String>A to Z</x:String>
+                <x:String>Highest rated</x:String>
+                <x:String>Newest year</x:String>
+            </ComboBox>
+            <TextBlock x:Name="CountText" Style="{StaticResource Faint}" VerticalAlignment="Center" />
+        </StackPanel>
+        <Border Grid.Row="1" Style="{StaticResource Card}">
+            <ListView x:Name="Categories" SelectionChanged="Categories_SelectionChanged" Padding="0,6">
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Margin="0,0,40,0" />
+                            <TextBlock Text="{Binding CountText}" Style="{StaticResource Faint}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Border>
+        <GridView x:Name="Posters" Grid.Row="1" Grid.Column="1" IsItemClickEnabled="True" SelectionMode="None"
+                  ItemClick="Grid_ItemClick" ItemTemplate="{StaticResource PosterTile}" Padding="0,0,0,24" />
+    </Grid>
+</Page>

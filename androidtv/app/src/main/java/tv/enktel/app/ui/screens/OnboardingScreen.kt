@@ -355,8 +355,8 @@ internal suspend fun adoptSetup(
  * `it.message` used to go straight to the screen, so a mistyped password read
  * "Panel rejected the credentials" and a bad address could produce a
  * `java.net.UnknownHostException`. Neither says what to do next, and the
- * second one is not English. Kept in step with the desktop's `friendlyError`
- * in `pc/src/lib/setupLink.ts`.
+ * second one is not English. The Windows app's sign-in errors
+ * (windows/src/EnkTel.Core/Xtream/XtreamClient.cs) say the same things.
  */
 internal fun friendly(message: String?, t: Strings): String {
     val m = message.orEmpty()

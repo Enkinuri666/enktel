@@ -1,0 +1,49 @@
+name: Attach the Windows installer to a release
+
+# Run by hand. Puts the Windows installer and Velopack's update files on an
+# existing release, beside the APKs, from a successful "Windows app" run on
+# main. Doesn't build anything: it ships exactly what CI tested.
+#
+# The Android apps pick their APK by the names enktel-tv-* and
+# enktel-mobile-*, so the EnkTel-win-* files added here don't change what
+# phones and TVs download. Installed Windows apps look for releases.win.json
+# on the latest release, so once this runs they will offer the update.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag, e.g. v1.112.0'
+        type: string
+        required: true
+      run_id:
+        description: 'Windows app run to take the files from. Blank = latest success on main.'
+        type: string
+        required: false
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Resolve and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" >/dev/null 2>&1 || { echo "::error::No release tagged $TAG."; exit 1; }
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID=$(gh run list --workflow build-windows.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId')
+            [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ] || { echo "::error::No successful Windows app run on main."; exit 1; }
+          fi
+          mkdir -p win
+          gh run download "$RUN_ID" --name enktel-windows-installer --dir win
+          gh run download "$RUN_ID" --name enktel-windows-update-files --dir win
+          ls -la win
+          gh release upload "$TAG" win/* --clobber
+          echo "::notice::Attached. The installer is unsigned, so Windows shows a SmartScreen warning until code signing is set up."

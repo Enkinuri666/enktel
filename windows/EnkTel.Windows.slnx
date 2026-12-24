@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/EnkTel.Core/EnkTel.Core.csproj" />
+    <Project Path="src/EnkTel.App/EnkTel.App.csproj" />
+    <Project Path="src/EnkTel.PlaybackProbe/EnkTel.PlaybackProbe.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/EnkTel.Core.Tests/EnkTel.Core.Tests.csproj" />
+  </Folder>
+</Solution>

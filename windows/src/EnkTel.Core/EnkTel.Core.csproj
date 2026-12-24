@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Everything that is not a window: the Xtream Codes client, the TV guide,
+    the catalogue cache, search, the sports hub and the download manager.
+    Plain net10.0 on purpose, so it builds and its tests run on any OS,
+    not only on the Windows runner that the WinUI app needs.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>EnkTel.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="EnkTel.Core.Tests" />
+  </ItemGroup>
+</Project>
