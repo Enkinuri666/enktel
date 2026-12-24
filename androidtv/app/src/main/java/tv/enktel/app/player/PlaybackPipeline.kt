@@ -37,6 +37,9 @@ object PlaybackPipeline {
      */
     const val VOD_TS_TIMESTAMP_SEARCH_BYTES = DEFAULT_TS_TIMESTAMP_SEARCH_BYTES * 3
 
+    /** VOD back buffer on a low-RAM device: enough for a short skip back. */
+    const val LOW_RAM_VOD_BACK_BUFFER_MS = 10_000
+
     /** Live HTTP timeouts, seconds. A dead live socket should fail in seconds. */
     const val LIVE_CONNECT_TIMEOUT_S = 8L
     const val LIVE_READ_TIMEOUT_S = 12L
@@ -52,7 +55,10 @@ object PlaybackPipeline {
         /** The same flags, for TS segments inside HLS. */
         val hlsPayloadFlags: Int,
         val tsTimestampSearchBytes: Int,
-        /** Kept behind the playhead, ms. */
+        /**
+         * Kept behind the playhead, ms. Short on a low-RAM device, where the
+         * byte ceiling binds and counts this too (see BufferProfiles.targetBufferBytes).
+         */
         val backBufferMs: Int,
         /** Tight timeouts for live; null keeps the client's own. */
         val timeoutsS: Triple<Long, Long, Long>?,
@@ -87,7 +93,7 @@ object PlaybackPipeline {
             tsPayloadFlags = ts,
             hlsPayloadFlags = ts,
             tsTimestampSearchBytes = if (live) DEFAULT_TS_TIMESTAMP_SEARCH_BYTES else VOD_TS_TIMESTAMP_SEARCH_BYTES,
-            backBufferMs = if (live) 0 else 60_000,
+            backBufferMs = if (live) 0 else if (lowRam) LOW_RAM_VOD_BACK_BUFFER_MS else 60_000,
             timeoutsS = if (live) Triple(LIVE_CONNECT_TIMEOUT_S, LIVE_READ_TIMEOUT_S, LIVE_WRITE_TIMEOUT_S) else null,
             hlsChunklessPreparation = true,
         )

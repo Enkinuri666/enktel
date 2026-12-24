@@ -165,14 +165,30 @@ class BufferProfilesTest {
     @Test
     fun byteCeilingFollowsTheHeap() {
         // Fire TV Stick Lite: 128 MB heap. A quarter for VOD, a sixth for live.
-        assertEquals(32 * 1024 * 1024, BufferProfiles.targetBufferBytes(128, live = false))
-        assertTrue(BufferProfiles.targetBufferBytes(128, live = true) < BufferProfiles.targetBufferBytes(128, live = false))
+        assertEquals(32 * 1024 * 1024, BufferProfiles.targetBufferBytes(128, live = false, lowRam = true))
+        assertTrue(
+            BufferProfiles.targetBufferBytes(128, live = true, lowRam = true) <
+                BufferProfiles.targetBufferBytes(128, live = false, lowRam = true),
+        )
     }
 
     @Test
     fun byteCeilingIsClamped() {
-        assertEquals(BufferProfiles.MIN_TARGET_BYTES, BufferProfiles.targetBufferBytes(16, live = true))
-        assertEquals(BufferProfiles.MAX_TARGET_BYTES, BufferProfiles.targetBufferBytes(4096, live = false))
+        assertEquals(BufferProfiles.MIN_TARGET_BYTES, BufferProfiles.targetBufferBytes(16, live = true, lowRam = true))
+        assertEquals(BufferProfiles.MAX_TARGET_BYTES, BufferProfiles.targetBufferBytes(4096, live = false, lowRam = true))
+    }
+
+    @Test
+    fun noByteCeilingOutsideLowRam() {
+        // 1.112.0 capped a Fire TV Cube or a phone at a quarter of its heap,
+        // back buffer included, and films buffered. Media3's own target there.
+        for (heap in listOf(128, 256, 512)) {
+            for (live in listOf(true, false)) {
+                assertEquals(BufferProfiles.NO_BYTE_CEILING, BufferProfiles.targetBufferBytes(heap, live, lowRam = false))
+            }
+        }
+        // The value Media3's DefaultLoadControl reads as "compute it".
+        assertEquals(-1, BufferProfiles.NO_BYTE_CEILING)
     }
 
     @Test

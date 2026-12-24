@@ -965,9 +965,10 @@ class PlayerEngine(
             // Except on a low-RAM device, where the byte ceiling below has to
             // bind or a 4K film runs the heap out. See BufferProfiles.prioritizeTime.
             .setPrioritizeTimeOverSizeThresholds(BufferProfiles.prioritizeTime(lowRam))
-            // A byte ceiling from the heap the app is actually given. See
+            // A byte ceiling from the heap the app is actually given, on a
+            // low-RAM device only; Media3's own target everywhere else. See
             // BufferProfiles.targetBufferBytes.
-            .setTargetBufferBytes(BufferProfiles.targetBufferBytes(memoryClassMb, live))
+            .setTargetBufferBytes(BufferProfiles.targetBufferBytes(memoryClassMb, live, lowRam))
             .build()
 
         // Same UA as the OkHttp client uses everywhere else — see
