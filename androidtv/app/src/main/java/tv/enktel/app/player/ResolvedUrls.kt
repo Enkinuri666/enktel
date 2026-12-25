@@ -1,7 +1,5 @@
 package tv.enktel.app.player
 
-import java.util.concurrent.ConcurrentHashMap
-
 /**
  * Where a film's address redirects to, remembered so each range request does
  * not ask the panel again.
@@ -40,38 +38,46 @@ object ResolvedUrls {
 
     private data class Entry(val resolved: String, val atMs: Long)
 
-    private val entries = ConcurrentHashMap<String, Entry>()
-    private val noReuse = ConcurrentHashMap.newKeySet<String>()
+    // Plain collections behind one lock: ConcurrentHashMap.newKeySet and the
+    // two-argument remove need API 24, and the app runs from API 23. A film
+    // touches this a few times a minute, so the lock costs nothing.
+    private val entries = HashMap<String, Entry>()
+    private val noReuse = HashSet<String>()
 
     /** The address to request for [original] right now, or null to go through the panel. */
+    @Synchronized
     fun lookup(original: String, nowMs: Long): String? {
         if (original in noReuse) return null
         val e = entries[original] ?: return null
         if (nowMs - e.atMs > TTL_MS) {
-            entries.remove(original, e)
+            entries.remove(original)
             return null
         }
         return e.resolved
     }
 
     /** [original] redirected to [resolved]. A response that did not redirect is not kept. */
+    @Synchronized
     fun remember(original: String, resolved: String, nowMs: Long) {
         if (resolved == original || original in noReuse) return
         if (entries.size >= MAX_ENTRIES && !entries.containsKey(original)) {
-            entries.entries.minByOrNull { it.value.atMs }?.let { entries.remove(it.key, it.value) }
+            entries.minByOrNull { it.value.atMs }?.let { entries.remove(it.key) }
         }
         entries[original] = Entry(resolved, nowMs)
     }
 
     /** The resolved address for [original] failed: go through the panel, and do not reuse it again. */
+    @Synchronized
     fun forget(original: String) {
         entries.remove(original)
         noReuse += original
     }
 
+    @Synchronized
     fun isReusable(original: String): Boolean = original !in noReuse
 
     /** For tests. A profile switch needs nothing: its films have other addresses. */
+    @Synchronized
     fun clear() {
         entries.clear()
         noReuse.clear()
