@@ -107,7 +107,15 @@ fun VodStatsOverlay(
         if (sourceLabel.isNotBlank()) StatLine("Source", sourceLabel)
 
         // ---- Is the network keeping up ----
-        StatLine("Stream bitrate", StatsFormat.bitrate(d.videoBitrate.toLong()))
+        StatLine(
+            "Stream bitrate",
+            when {
+                d.videoBitrate > 0 -> StatsFormat.bitrate(d.videoBitrate.toLong())
+                // An MKV rarely declares one: the file's average instead.
+                d.fileBitrate > 0 -> "${StatsFormat.bitrate(d.fileBitrate)} average"
+                else -> StatsFormat.UNKNOWN
+            },
+        )
         StatLine(
             "Download",
             "${StatsFormat.bitrate(d.downloadBps)} now  ·  ${StatsFormat.bitrate(d.bitrateEstimate)} est.",
@@ -172,6 +180,7 @@ fun VodStatsOverlay(
             }
             StatLine("Connection", parts.joinToString("  ·  "), valueColor = if (n.failed) EnktelLive else Color.White)
         }
+        if (d.fetch.isNotBlank()) StatLine("Fetching", d.fetch)
         val health by tv.enktel.app.data.net.StreamHealth.state.collectAsStateWithLifecycle()
         StatLine(
             "HTTP latency",

@@ -49,6 +49,10 @@ data class PlaybackDiagnostics(
     val bufferMaxMs: Int = 0,
     /** What films and series are actually downloading, bits per second; 0 on live. */
     val downloadBps: Long = 0,
+    /** A film's average bitrate from its file size and length; 0 when either is unknown. */
+    val fileBitrate: Long = 0,
+    /** How a film is fetched, from [StatsFormat.fetch]; blank on live. */
+    val fetch: String = "",
     /** Start-up time, waits after seeks and stalls in steady playback. See [StallLog]. */
     val stalls: StallLog.Snapshot = StallLog.Snapshot(),
     val live: Boolean = false,
