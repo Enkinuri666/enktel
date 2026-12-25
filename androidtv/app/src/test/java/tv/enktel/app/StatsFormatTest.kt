@@ -59,4 +59,20 @@ class StatsFormatTest {
         assertEquals(25, StatsFormat.cacheHitPercent(25, 75))
         assertEquals(100, StatsFormat.cacheHitPercent(10, 0))
     }
+
+    @Test
+    fun `a film's average bitrate comes from its size and length`() {
+        // 4.5 GB over two hours: 5 Mbps.
+        assertEquals(5_000_000L, StatsFormat.fileBitrate(4_500_000_000L, 7_200_000L))
+        assertEquals(0L, StatsFormat.fileBitrate(-1, 7_200_000L))
+        assertEquals(0L, StatsFormat.fileBitrate(4_500_000_000L, 0))
+    }
+
+    @Test
+    fun `how a film is fetched reads plainly`() {
+        assertEquals("1 stream", StatsFormat.fetch(1, parallel = false, redirectReused = false))
+        assertEquals("1 stream  ·  redirect reused", StatsFormat.fetch(1, parallel = false, redirectReused = true))
+        assertEquals("3 connections in ranges", StatsFormat.fetch(3, parallel = true, redirectReused = false))
+        assertEquals(StatsFormat.UNKNOWN, StatsFormat.fetch(0, parallel = false, redirectReused = false))
+    }
 }

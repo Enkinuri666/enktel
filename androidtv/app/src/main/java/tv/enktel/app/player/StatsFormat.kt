@@ -58,4 +58,19 @@ object StatsFormat {
         if (total <= 0) return null
         return ((fromCache * 100) / total).toInt().coerceIn(0, 100)
     }
+
+    /**
+     * A file's average bitrate from its size and length, bits per second; 0
+     * when either is unknown. An MKV rarely declares a bitrate, and this is
+     * the figure to set the download rate against.
+     */
+    fun fileBitrate(totalBytes: Long, durationMs: Long): Long =
+        if (totalBytes <= 0 || durationMs <= 0) 0 else totalBytes * 8_000 / durationMs
+
+    /** How the film is being fetched: one stream or several ranges, and whether the panel is skipped. */
+    fun fetch(connections: Int, parallel: Boolean, redirectReused: Boolean): String {
+        if (connections <= 0) return UNKNOWN
+        val how = if (parallel) "$connections connections in ranges" else "1 stream"
+        return if (redirectReused) "$how  ·  redirect reused" else how
+    }
 }

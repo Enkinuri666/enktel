@@ -863,6 +863,11 @@ class PlayerEngine(
             lastNetSampleMs = nowMs
         }
         val window = activeWindow
+        // What ParallelRangeDataSource saw for this film, if it is this film.
+        val fetchInfo = ParallelRangeDataSource.lastFetch.takeIf {
+            !isLiveStream && it.uri.isNotEmpty() &&
+                it.uri == player.currentMediaItem?.localConfiguration?.uri?.toString()
+        }
         diagnostics.value = PlaybackDiagnostics(
             videoDecoder = videoDecoderName,
             audioDecoder = audioDecoderName,
@@ -892,6 +897,8 @@ class PlayerEngine(
             bufferMinMs = window?.minMs ?: 0,
             bufferMaxMs = window?.maxMs ?: 0,
             downloadBps = downloadBps,
+            fileBitrate = fetchInfo?.let { StatsFormat.fileBitrate(it.totalBytes, player.duration) } ?: 0L,
+            fetch = fetchInfo?.let { StatsFormat.fetch(it.connections, it.parallel, it.redirectReused) }.orEmpty(),
             stalls = stallLog.snapshot(nowMs),
             live = isLiveStream,
         )
