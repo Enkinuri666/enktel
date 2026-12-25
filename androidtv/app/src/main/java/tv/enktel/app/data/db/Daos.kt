@@ -425,6 +425,31 @@ interface EpgDao {
     @Query("SELECT * FROM epg WHERE profileId = :profileId AND epgId IN (:epgIds) AND endMs > :from AND startMs < :to ORDER BY startMs")
     suspend fun windowMany(profileId: Long, epgIds: List<String>, from: Long, to: Long): List<EpgProgram>
 
+    /**
+     * Up to [n] channels with a programme on air at [now], in playlist order.
+     *
+     * The Media Hub's lineup. Asking the guide which channels are airing,
+     * rather than taking the head of the channel list and hoping, is what keeps
+     * the hub from coming up empty on a line whose first screenful of channels
+     * the viewer's guide does not cover.
+     *
+     * [since] bounds the programme's start so the `(profileId, epgId, startMs)`
+     * index reads a handful of rows per channel instead of every past
+     * programme the app keeps. Times are in the stored frame (see EpgShift).
+     */
+    @Query(
+        """SELECT c.* FROM channels c
+           WHERE c.profileId = :profileId AND c.epgId != '' AND c.isRadio = 0
+             AND EXISTS (
+               SELECT 1 FROM epg e
+               WHERE e.profileId = c.profileId AND e.epgId = c.epgId
+                 AND e.startMs > :since AND e.startMs <= :now AND e.endMs > :now
+             )
+           ORDER BY c.sortIdx
+           LIMIT :n"""
+    )
+    suspend fun channelsOnAir(profileId: Long, now: Long, since: Long, n: Int): List<Channel>
+
     @Query("SELECT * FROM epg WHERE profileId = :profileId AND epgId = :epgId AND startMs >= :from AND endMs <= :now ORDER BY startMs DESC")
     suspend fun archive(profileId: Long, epgId: String, from: Long, now: Long): List<EpgProgram>
 

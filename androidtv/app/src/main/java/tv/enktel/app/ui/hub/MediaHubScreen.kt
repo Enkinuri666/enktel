@@ -13,6 +13,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import tv.enktel.app.data.hub.HubLineup
+import tv.enktel.app.ui.components.FocusButton
+import tv.enktel.app.util.UnlockSession
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
@@ -69,16 +80,51 @@ fun MediaHubScreen(graph: AppGraph, nav: NavHostController) {
 
     val favChannels by remember(p.id) { graph.content.favoriteChannels(p.id) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
-    val headChannels by remember(p.id) { graph.content.channelsHead(p.id, 40) }
-        .collectAsStateWithLifecycle(initialValue = emptyList())
+    // Only to tell "no playlist yet" from "nothing on air": one row is enough.
+    val anyChannel by remember(p.id) { graph.content.channelsHead(p.id, 1) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val recentKeys by graph.settings.recentChannels.collectAsStateWithLifecycle(initialValue = emptyList())
+    val hidden by graph.settings.hiddenChannels.collectAsStateWithLifecycle(initialValue = emptySet())
+    val pinHash by graph.settings.parentalPinHash.collectAsStateWithLifecycle(initialValue = "")
+    val lockedCats by graph.settings.lockedCategories.collectAsStateWithLifecycle(initialValue = emptySet())
 
-    val lineup = remember(favChannels, headChannels) {
-        (favChannels + headChannels).distinctBy { it.key }
+    // Re-read once a minute so the cards follow the schedule while the screen
+    // stays open, and on demand after a guide refresh.
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val minuteTick by produceState(initialValue = 0) {
+        while (true) { delay(60_000); value++ }
     }
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
 
-    val items by produceState(initialValue = emptyList<MediaHubRepository.HubItem>(), lineup, p.id) {
-        value = if (lineup.isEmpty()) emptyList()
-        else graph.mediaHub.onNow(p.id, lineup, limit = 30)
+    // null while the first read is running, so "loading" and "nothing on air"
+    // are two different screens rather than one blank one.
+    val items by produceState<List<MediaHubRepository.HubItem>?>(
+        initialValue = null,
+        p.id, favChannels, recentKeys, hidden, pinHash, lockedCats, minuteTick, refreshTick,
+    ) {
+        val recent = recentKeys.mapNotNull { key ->
+            orNull { graph.content.channel(key) }?.takeIf { it.profileId == p.id }
+        }
+        val onAir = orNull { graph.epg.channelsOnAir(p.id, 120) }.orEmpty()
+        val lineup = HubLineup.build(
+            favourites = favChannels,
+            recent = recent,
+            onAir = onAir,
+            hidden = hidden,
+            isLocked = { ch -> pinHash.isNotBlank() && !UnlockSession.unlocked && "live:${ch.categoryId}" in lockedCats },
+            limit = 90,
+        )
+        // On the first read, live cards first and then the same cards with
+        // their on-demand twins: the catalogue search is the slow part and
+        // should not hold up the rail. Later re-reads swap in the full result
+        // in one go, so the "On Demand" rail does not blink every minute.
+        if (value == null) {
+            val live = orNull { graph.mediaHub.onNow(p.id, lineup, limit = 30, withMatches = false) }.orEmpty()
+            value = live
+            if (live.isEmpty()) return@produceState
+        }
+        orNull { graph.mediaHub.onNow(p.id, lineup, limit = 30) }?.let { value = it }
     }
 
     val shape = rememberScreenShape()
@@ -97,17 +143,54 @@ fun MediaHubScreen(graph: AppGraph, nav: NavHostController) {
             )
         }
 
-        if (lineup.isEmpty()) {
+        val loaded = items
+        if (anyChannel?.isEmpty() == true) {
             CenterMessage("No channels yet — add a playlist in Settings.")
             return
         }
-        if (items.isEmpty()) {
+        if (loaded == null) {
             CenterMessage("Reading what's on now…")
             return
         }
+        if (loaded.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.widthIn(max = 480.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "Nothing in your TV guide is on air right now.",
+                        color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "The Media Hub shows channels whose guide has a programme airing now. " +
+                            "Refresh the guide to download it again and match more of your channels to it.",
+                        color = EnktelTextDim, fontSize = 13.sp, textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    FocusButton(
+                        if (refreshing) "Refreshing the guide…" else "Refresh EPG",
+                        accent = true,
+                        onClick = {
+                            if (!refreshing) {
+                                refreshing = true
+                                scope.launch {
+                                    try { graph.epg.refreshAndAutoFix(p) } catch (_: Exception) {}
+                                    refreshing = false
+                                    refreshTick++
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            return
+        }
 
-        val onDemand = remember(items) { items.filter { it.hasVod } }
-        val liveOnly = remember(items) { items.filter { !it.hasVod && it.now != null } }
+        val onDemand = remember(loaded) { loaded.filter { it.hasVod } }
+        val liveOnly = remember(loaded) { loaded.filter { !it.hasVod } }
 
         LazyColumn(
             contentPadding = PaddingValues(bottom = shape.padV + 12.dp),
@@ -136,6 +219,14 @@ fun MediaHubScreen(graph: AppGraph, nav: NavHostController) {
         }
     }
 }
+
+/**
+ * [block]'s result, or null if it failed: a database read that throws should
+ * leave the hub showing its empty state, not close the app. Cancellation is
+ * passed on, so a re-read that replaces this one stops it cleanly.
+ */
+private suspend inline fun <T> orNull(block: () -> T): T? =
+    try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
 
 @Composable
 private fun HubRail(
