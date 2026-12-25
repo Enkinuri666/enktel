@@ -532,6 +532,17 @@ class EpgRepository(
             .groupBy { it.epgId }
     }
 
+    /**
+     * Up to [n] channels with something on air right now, in playlist order.
+     * See EpgDao.channelsOnAir. A programme that started more than a day ago
+     * is not looked for; guides split their day long before that.
+     */
+    suspend fun channelsOnAir(profileId: Long, n: Int): List<tv.enktel.app.data.db.Channel> {
+        if (n <= 0) return emptyList()
+        val now = EpgShift.toStored(System.currentTimeMillis(), offsetMin())
+        return epg.channelsOnAir(profileId, now, now - TimeUnit.DAYS.toMillis(1), n)
+    }
+
     suspend fun archive(profileId: Long, epgId: String, daysBack: Int): List<EpgProgram> {
         if (epgId.isBlank()) return emptyList()
         val off = offsetMin()

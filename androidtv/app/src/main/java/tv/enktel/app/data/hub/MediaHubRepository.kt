@@ -56,18 +56,26 @@ class MediaHubRepository(
     )
 
     /**
-     * Build the hub for up to [limit] channels, favourites first.
+     * Build the hub: up to [limit] of [channels] that have a programme on air
+     * now, in the order given.
      *
      * [channels] is passed in (rather than queried here) so the screen controls
-     * which lineup it shows — favourites, a category, or the head of the list.
+     * which lineup it shows; HubLineup puts the viewer's own channels first and
+     * fills the rest from what the guide says is airing. A channel with nothing
+     * on air is left out here rather than drawn as an empty card, and does not
+     * use up one of the [limit] places.
+     *
+     * With [withMatches] false the on-demand search is skipped, so the screen
+     * can show the live cards at once and add the "On Demand" twins after.
      */
     suspend fun onNow(
         profileId: Long,
         channels: List<Channel>,
         limit: Int = 24,
+        withMatches: Boolean = true,
     ): List<HubItem> = withContext(Dispatchers.Default) {
-        val lineup = channels.filter { it.epgId.isNotBlank() }.take(limit)
-        if (lineup.isEmpty()) return@withContext emptyList()
+        val lineup = channels.filter { it.epgId.isNotBlank() }
+        if (lineup.isEmpty() || limit <= 0) return@withContext emptyList()
 
         val now = System.currentTimeMillis()
         val windows = epg.window(
@@ -82,20 +90,22 @@ class MediaHubRepository(
         // catalogue search is the expensive part.
         val matchCache = HashMap<String, Match?>()
 
-        lineup.map { ch ->
+        val out = ArrayList<HubItem>(limit)
+        for (ch in lineup) {
+            if (out.size >= limit) break
             val progs = windows[ch.epgId].orEmpty().sortedBy { it.startMs }
-            val nowProg = progs.firstOrNull { now in it.startMs..it.endMs }
+            val nowProg = progs.firstOrNull { now >= it.startMs && now < it.endMs } ?: continue
             val nextProg = progs.firstOrNull { it.startMs > now }
-            val match = nowProg?.let { p ->
-                val cleaned = TitleSanitizer.cleanProgramme(p.title).lowercase()
+            val match = if (!withMatches) null else {
+                val cleaned = TitleSanitizer.cleanProgramme(nowProg.title).lowercase()
                 if (cleaned.isBlank()) null
-                else matchCache.getOrPut(cleaned) { matchProgramme(profileId, p) }
+                else matchCache.getOrPut(cleaned) { matchProgramme(profileId, nowProg) }
             }
-            HubItem(channel = ch, now = nowProg, next = nextProg, match = match)
+            out += HubItem(channel = ch, now = nowProg, next = nextProg, match = match)
         }
+        out
     }
 
-    /** Find the best catalogue row for one programme, or null. */
     /** The best on-demand twin for one programme, or null. Public so the EPG
      *  dock can enrich the highlighted programme the same way the hub does. */
     suspend fun match(profileId: Long, prog: EpgProgram): Match? = withContext(Dispatchers.Default) { matchProgramme(profileId, prog) }
