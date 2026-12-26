@@ -352,7 +352,7 @@ private fun MoviesGrid(
     Column(Modifier.fillMaxSize()) {
         FilterBar(
             sort = sort,
-            sortOptions = listOf("name" to "A–Z", "rating" to "Top rated", "added" to "Recently added", "year" to "Newest"),
+            sortOptions = listOf("name" to "A–Z", "rating" to "Rating", "added" to "Latest", "year" to "Year"),
             onSort = onSort,
             genres = genres,
             genreFilter = genreFilter,
@@ -457,7 +457,7 @@ private fun SeriesGrid(
     Column(Modifier.fillMaxSize()) {
         FilterBar(
             sort = sort,
-            sortOptions = listOf("name" to "A–Z", "rating" to "Top rated", "year" to "Newest"),
+            sortOptions = listOf("name" to "A–Z", "rating" to "Rating", "year" to "Year"),
             onSort = onSort,
             genres = genres,
             genreFilter = genreFilter,

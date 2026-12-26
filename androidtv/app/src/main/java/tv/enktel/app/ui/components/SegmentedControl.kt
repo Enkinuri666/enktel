@@ -56,6 +56,7 @@ fun SegmentedControl(
     accent: Color = EnktelBlue,
 ) {
     if (segments.isEmpty()) return
+    val narrow = rememberScreenShape().narrow
     Row(
         modifier
             .height(42.dp)
@@ -103,7 +104,9 @@ fun SegmentedControl(
                 ),
             ) {
                 Box(
-                    Modifier.padding(horizontal = 18.dp).height(36.dp),
+                    // Tighter on a phone, so four tabs fit across 411 dp
+                    // without the last one sliding off the edge.
+                    Modifier.padding(horizontal = if (narrow) 13.dp else 18.dp).height(36.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
