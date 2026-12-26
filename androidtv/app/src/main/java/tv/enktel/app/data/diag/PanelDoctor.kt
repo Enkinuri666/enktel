@@ -237,8 +237,9 @@ object PanelDoctor {
         }
 
         private suspend fun isLimit(code: Int): Boolean {
-            val recheck = if (code == 403 && xtream != null && profile.kind == "xtream") {
-                runCatching { PanelDoctor.parseAccount(xtream.login(profile)) }.getOrNull()
+            val api = xtream
+            val recheck = if (code == 403 && api != null && profile.kind == "xtream") {
+                runCatching { PanelDoctor.parseAccount(api.login(profile)) }.getOrNull()
             } else null
             return DiagnosticLine.isLimitAnswer(code, recheck)
         }
