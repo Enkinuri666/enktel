@@ -81,7 +81,7 @@ class RemoteDownNavigationTest {
         )
     }
 
-    private fun seedMovies(g: AppGraph, profileId: Long) = runBlocking {
+    private fun seedMovies(g: AppGraph, profileId: Long, posters: Boolean = false) = runBlocking {
         g.db.contentDao().upsertCategories(
             listOf("Action", "Drama").mapIndexed { i, name ->
                 Category(
@@ -95,7 +95,12 @@ class RemoteDownNavigationTest {
                 Movie(
                     key = "$profileId:m$i", profileId = profileId, streamId = (3000 + i).toLong(),
                     name = "Film $i", year = 2000 + (i % 25), categoryId = "v${i % 2}",
-                    poster = "https://example.invalid/poster/$i.jpg",
+                    // Only where a screen needs art to show anything: Home's
+                    // rails skip titles without a poster. The grid draws a
+                    // hero over the first row when it has art, and a grid
+                    // that scrolls as focus moves reads the same y on every
+                    // press, which says nothing about whether DOWN works.
+                    poster = if (posters) "https://example.invalid/poster/$i.jpg" else "",
                     genre = if (i % 2 == 0) "Action" else "Drama",
                     addedAt = System.currentTimeMillis() - i * 86_400_000L,
                 )
@@ -165,7 +170,7 @@ class RemoteDownNavigationTest {
         val g = graph()
         val p = seedProfile(g)
         seedChannels(g, p)
-        seedMovies(g, p)
+        seedMovies(g, p, posters = true)
         // EnkTel 2's Home shows the viewer's own channels, not the head of
         // the lineup, so a line with no favourites has no channel row. Give
         // this one a few, the way a real viewer's Home has them.
