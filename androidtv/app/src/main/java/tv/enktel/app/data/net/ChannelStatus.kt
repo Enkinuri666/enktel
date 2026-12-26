@@ -107,7 +107,11 @@ object ChannelStatus {
      * for a few seconds after a stream stops, which is exactly the margin
      * wanted here — a channel change should not be read as "idle".
      */
-    private fun safeToProbe(): Boolean = !PlaybackTelemetry.state.value.isFresh()
+    private fun safeToProbe(): Boolean =
+        !PlaybackTelemetry.state.value.isFresh() &&
+            // Panel Doctor or the connection test holds the line: a status
+            // probe alongside it would be a second connection.
+            !tv.enktel.app.data.diag.DiagnosticLine.isBusy
 
     /**
      * One byte from [url], with the connection closed immediately.

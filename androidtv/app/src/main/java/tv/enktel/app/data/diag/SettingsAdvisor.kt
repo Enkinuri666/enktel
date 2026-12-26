@@ -26,8 +26,38 @@ object SettingsAdvisor {
         live: ContainerFacts?,
         vod: ContainerFacts?,
         catchup: CatchupFacts,
+        account: AccountFacts = AccountFacts(),
+        lineUse: LineUse = LineUse(),
     ): List<SettingChange> {
         val out = mutableListOf<SettingChange>()
+        // A refusal caused by the line being full says nothing about the
+        // stream, the agent or the archive. Advice built on it would change a
+        // setting that was never the problem.
+        val limited = lineUse.limitHit || account.lineFull
+
+        // ---- Formats the line is allowed --------------------------------------
+        // `allowed_output_formats` is the panel saying which stream types this
+        // line may request at all. Asking for one outside it is refused every
+        // time, which looks exactly like a dead channel.
+        val allowed = account.allowedFormats
+        val formatAllowed = allowedFormatFor(current.streamFormat)
+        if (allowed.isNotEmpty() && formatAllowed != null && formatAllowed !in allowed) {
+            val alternative = when {
+                "m3u8" in allowed -> "hls"
+                "ts" in allowed -> "ts"
+                else -> null
+            }
+            if (alternative != null) {
+                out += SettingChange(
+                    key = "streamFormat",
+                    label = "Stream format",
+                    current = current.streamFormat,
+                    suggested = alternative,
+                    reason = "The panel only allows ${allowed.joinToString(", ")} on this line, " +
+                        "so ${current.streamFormat.uppercase()} requests are refused.",
+                )
+            }
+        }
 
         // ---- Stream format -------------------------------------------------
         // The panel decides this, not preference: if live answers HLS, asking
@@ -43,7 +73,9 @@ object SettingsAdvisor {
         // what the apply layer filters on (DiagReport.suggestedChanges) and the
         // Panel Doctor shows a matching one as a green "already correct" row.
         // Gating the emission on a mismatch dropped that confirmation entirely.
-        if (liveDetected == "HLS" || liveDetected == "MPEG-TS") {
+        if ((liveDetected == "HLS" || liveDetected == "MPEG-TS") &&
+            (allowed.isEmpty() || allowedFormatFor(suggestedFormat) in allowed)
+        ) {
             out += SettingChange(
                 key = "streamFormat",
                 label = "Stream format",
@@ -79,8 +111,11 @@ object SettingsAdvisor {
         // A 403 on a stream whose credentials are otherwise fine is nearly
         // always agent filtering, not authorisation. Presenting as a common
         // set-top client is the highest-yield workaround there is.
+        //
+        // Not when the line was at its limit: Xtream Codes answers a full line
+        // with the same bare 403, and a new agent does nothing for that.
         val blocked = listOfNotNull(live, vod).any { it.range.httpCode == 403 }
-        if (blocked && current.customUserAgent.isBlank()) {
+        if (blocked && !limited && account.isActiveOrUnknown() && current.customUserAgent.isBlank()) {
             out += SettingChange(
                 key = "customUserAgent",
                 label = "User-Agent",
@@ -179,13 +214,20 @@ object SettingsAdvisor {
         // ---- Live time-shift -----------------------------------------------
         // Offering a time-shift bar the panel cannot honour is worse than not
         // offering it: it looks broken rather than absent.
-        if (catchup.tested && !catchup.available && current.liveShiftEnabled) {
+        //
+        // Only on a conclusive no — every URL shape the player would try was
+        // tried and none answered. A run cut short by the line limit proves
+        // nothing about the archive.
+        if (catchup.tested && !catchup.available && catchup.conclusive && !limited &&
+            current.liveShiftEnabled
+        ) {
             out += SettingChange(
                 key = "liveShiftEnabled",
                 label = "Live time-shift",
                 current = "on",
                 suggested = "off",
-                reason = "Panel's timeshift endpoint did not answer (${catchup.httpCode.orDash()}).",
+                reason = "None of the ${catchup.shapesTried} catch-up URL shapes the player tries " +
+                    "answered (${catchup.httpCode.orDash()}).",
             )
         }
         if (catchup.tested && catchup.available && !current.liveShiftEnabled &&
@@ -304,6 +346,67 @@ object SettingsAdvisor {
 
         return out
     }
+
+    /**
+     * Account and line-use observations: the things that explain a failure
+     * before any setting is involved — an expired line, a full one, a format
+     * the panel will not serve, a panel clock in another timezone.
+     */
+    fun accountNotes(
+        account: AccountFacts,
+        lineUse: LineUse,
+        nowMs: Long = System.currentTimeMillis(),
+        deviceZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    ): List<String> {
+        val out = mutableListOf<String>()
+        if (account.queried && account.error == null) {
+            if (account.status.isNotBlank() && !account.isActive) {
+                out += "The panel reports this line as ${account.status}. Every stream will be " +
+                    "refused until the provider reactivates it; no setting can fix that."
+            }
+            account.daysLeft(nowMs)?.let { days ->
+                when {
+                    days < 0 -> out += "The subscription expired ${-days} day(s) ago."
+                    days <= 7 -> out += "The subscription ends in $days day(s)."
+                }
+            }
+            if (account.isTrial) out += "This is a trial line; providers often limit trials to one connection and fewer channels."
+            if (account.serverTimezone.isNotBlank()) {
+                val panelZone = runCatching { java.util.TimeZone.getTimeZone(account.serverTimezone) }.getOrNull()
+                if (panelZone != null && panelZone.id != "GMT" &&
+                    panelZone.getOffset(nowMs) != deviceZone.getOffset(nowMs)
+                ) {
+                    val diffMin = (panelZone.getOffset(nowMs) - deviceZone.getOffset(nowMs)) / 60_000
+                    out += "The panel runs on ${account.serverTimezone}, ${formatOffset(diffMin)} from this " +
+                        "device. Catch-up URLs carry wall-clock times, so archive starts can land " +
+                        "off by that much."
+                }
+            }
+        }
+        if (lineUse.limitHit) {
+            out += "The panel refused a check because the line was at its connection limit, " +
+                "so the remaining stream checks were stopped rather than retried."
+        }
+        return out
+    }
+
+    /** `hls` → `m3u8`, `ts` → `ts`: the setting's value in the panel's vocabulary. */
+    internal fun allowedFormatFor(streamFormat: String): String? = when (streamFormat.lowercase()) {
+        "hls", "m3u8" -> "m3u8"
+        "ts", "mpegts" -> "ts"
+        else -> null
+    }
+
+    private fun formatOffset(min: Int): String {
+        val sign = if (min > 0) "ahead" else "behind"
+        val m = kotlin.math.abs(min)
+        val h = m / 60
+        val r = m % 60
+        val amount = if (r == 0) "${h}h" else "${h}h ${r}m"
+        return "$amount $sign"
+    }
+
+    private fun AccountFacts.isActiveOrUnknown() = !queried || status.isBlank() || isActive
 
     private fun Boolean.onOff() = if (this) "on" else "off"
     private fun Int.orDash() = if (this == 0) "no response" else "HTTP $this"

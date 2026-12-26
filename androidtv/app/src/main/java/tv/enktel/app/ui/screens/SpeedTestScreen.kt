@@ -118,36 +118,42 @@ fun SpeedTestScreen(graph: AppGraph, nav: NavHostController) {
         liveSample = null
         speedHistory.clear()
         scope.launch {
-            // Pick a real live channel + real VOD asset so the probes actually
-            // reflect what the panel serves — not the panel API JSON. When the
-            // profile hasn't finished syncing yet, this returns null and the
-            // engine gracefully falls back to a server-URL throughput test.
-            val liveUrl = pickLiveUrl(graph, p)
-            val vodUrl = pickVodUrl(graph, p)
-            status = "Reading device capabilities…"
-            val device = withContext(Dispatchers.IO) { DeviceProbe.snapshot(ctx) }
-            val catalogue = withContext(Dispatchers.IO) { readCatalogue(graph, p) }
-            val r = SpeedTestEngine.run(
-                http = graph.diagHttp,
-                serverUrl = p.server,
-                streamSampleUrl = liveUrl,
-                vodSampleUrl = vodUrl,
-                profile = p,
-                xtream = graph.xtream,
-                device = device,
-                catalogue = catalogue,
-                onProgress = { status = it },
-                onSpeedSample = { sample ->
-                    liveSample = sample
-                    speedHistory += sample.instantMbps.toFloat()
-                    // ~85 points at 5 Hz covers the whole window; trimming keeps
-                    // the sparkline from compressing into a smear.
-                    if (speedHistory.size > 85) speedHistory.removeAt(0)
-                },
-            )
-            result = r
+            // One diagnostic on the line at a time: Panel Doctor sits on this
+            // same screen and both open streams. See DiagnosticLine.
+            val ran = tv.enktel.app.data.diag.DiagnosticLine.tryHold("Connection test") {
+                // Pick a real live channel + real VOD asset so the probes actually
+                // reflect what the panel serves — not the panel API JSON. When the
+                // profile hasn't finished syncing yet, this returns null and the
+                // engine gracefully falls back to a server-URL throughput test.
+                val liveUrl = pickLiveUrl(graph, p)
+                val vodUrl = pickVodUrl(graph, p)
+                status = "Reading device capabilities…"
+                val device = withContext(Dispatchers.IO) { DeviceProbe.snapshot(ctx) }
+                val catalogue = withContext(Dispatchers.IO) { readCatalogue(graph, p) }
+                val r = SpeedTestEngine.run(
+                    http = graph.diagHttp,
+                    serverUrl = p.server,
+                    streamSampleUrl = liveUrl,
+                    vodSampleUrl = vodUrl,
+                    profile = p,
+                    xtream = graph.xtream,
+                    device = device,
+                    catalogue = catalogue,
+                    onProgress = { status = it },
+                    onSpeedSample = { sample ->
+                        liveSample = sample
+                        speedHistory += sample.instantMbps.toFloat()
+                        // ~85 points at 5 Hz covers the whole window; trimming keeps
+                        // the sparkline from compressing into a smear.
+                        if (speedHistory.size > 85) speedHistory.removeAt(0)
+                    },
+                )
+                result = r
+            }
             running = false
-            status = ""
+            status = if (ran == null) {
+                "Panel Doctor is checking the line. Run the connection test once it finishes."
+            } else ""
         }
     }
 
@@ -183,6 +189,9 @@ fun SpeedTestScreen(graph: AppGraph, nav: NavHostController) {
                 "Tests your live connection against your $kindLabel server — panel host, DNS, latency, real throughput, plus the container + codec the panel actually serves.",
                 color = EnktelTextDim, fontSize = 12.sp,
             )
+        }
+        if (!running && status.isNotBlank()) {
+            item { Text(status, color = EnktelWarn, fontSize = 12.sp) }
         }
         if (running) {
             item {

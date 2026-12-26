@@ -144,6 +144,16 @@ class DownloadHub(
      * several hours ago, and would cost a schema migration to store something
      * that's wrong the moment the app is reopened.
      */
+    /**
+     * Whether any download is moving bytes right now, on either engine.
+     *
+     * Read by Panel Doctor before each stream check: a download holds a
+     * connection to the panel exactly as playback does, and a check opened
+     * alongside it is a second line.
+     */
+    fun hasActiveTransfers(): Boolean =
+        synchronized(jobsLock) { parallelJobs.isNotEmpty() || sysJobs.isNotEmpty() }
+
     private val _speeds = MutableStateFlow<Map<String, Long>>(emptyMap())
     val speeds: kotlinx.coroutines.flow.StateFlow<Map<String, Long>> = _speeds.asStateFlow()
 
