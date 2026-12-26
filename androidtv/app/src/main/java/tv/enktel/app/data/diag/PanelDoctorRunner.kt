@@ -22,6 +22,9 @@ import tv.enktel.app.data.db.Profile
  * checks on one line. Held here, there is one run, it survives navigation, and
  * the screen only reads its progress.
  */
+// PlaybackSession is @UnstableApi, as everything that touches media3 is; the
+// lint check wants androidx.annotation.OptIn rather than Kotlin's.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object PanelDoctorRunner {
 
     private val _running = MutableStateFlow(false)
