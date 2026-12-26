@@ -25,15 +25,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import tv.enktel.app.AppGraph
 import tv.enktel.app.data.db.Profile
 import tv.enktel.app.data.diag.ContainerFacts
+import tv.enktel.app.data.diag.DiagnosticLine
 import tv.enktel.app.data.diag.DiagnosticsCache
-import tv.enktel.app.data.diag.PanelDoctor
+import tv.enktel.app.data.diag.PanelDoctorRunner
 import tv.enktel.app.data.diag.PanelReport
-import tv.enktel.app.data.diag.PlaybackSettings
 import tv.enktel.app.ui.components.FocusButton
 import tv.enktel.app.ui.theme.EnktelBlue
 import tv.enktel.app.ui.theme.EnktelLive
@@ -59,120 +58,20 @@ import tv.enktel.app.ui.theme.EnktelTextDim
 fun PanelDoctorSection(graph: AppGraph, profile: Profile, scope: CoroutineScope) {
     val report by DiagnosticsCache.last.collectAsStateWithLifecycle()
     val previous by DiagnosticsCache.previous.collectAsStateWithLifecycle()
-    var running by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
+    // Run state lives in PanelDoctorRunner, not here: leaving the screen
+    // mid-run must neither lose track of the run nor let a second one start.
+    val running by PanelDoctorRunner.running.collectAsStateWithLifecycle()
+    val status by PanelDoctorRunner.status.collectAsStateWithLifecycle()
+    val notice by PanelDoctorRunner.notice.collectAsStateWithLifecycle()
+    val playing by tv.enktel.app.data.net.LineLimits.playbackHoldsLine.collectAsStateWithLifecycle()
+    val otherDiagnostic by DiagnosticLine.busy.collectAsStateWithLifecycle()
     var applying by remember { mutableStateOf(false) }
     // The spec's explicit consent step: nothing is written to settings until
     // the user says so, and the prompt lists exactly what will change.
     var confirmApply by remember { mutableStateOf(false) }
 
-    suspend fun currentSettings() = PlaybackSettings(
-        streamFormat = graph.settings.streamFormat.first(),
-        bufferProfile = graph.settings.bufferProfile.first(),
-        decoderMode = graph.settings.decoderMode.first(),
-        vodForceMp4 = graph.settings.vodForceMp4.first(),
-        liveShiftEnabled = graph.settings.liveShiftEnabled.first(),
-        customUserAgent = graph.settings.customUserAgent.first(),
-        vodBufferProfile = graph.settings.vodBufferProfile.first(),
-        liveBufferProfile = graph.settings.liveBufferProfile.first(),
-        vodMinBufferMs = graph.settings.vodMinBufferMs.first(),
-        vodMaxBufferMs = graph.settings.vodMaxBufferMs.first(),
-        vodPlaybackMs = graph.settings.vodPlaybackMs.first(),
-        vodRebufferMs = graph.settings.vodRebufferMs.first(),
-        liveMinBufferMs = graph.settings.liveMinBufferMs.first(),
-        liveMaxBufferMs = graph.settings.liveMaxBufferMs.first(),
-        livePlaybackMs = graph.settings.livePlaybackMs.first(),
-        liveRebufferMs = graph.settings.liveRebufferMs.first(),
-        allocatorSizeKb = graph.settings.allocatorSizeKb.first(),
-    )
-
-    fun run(force: Boolean) {
-        if (running) return
-        running = true
-        status = "Starting…"
-        scope.launch {
-            try {
-                val settings = currentSettings()
-                val channels = runCatching { graph.content.channels(profile.id).first() }
-                    .getOrDefault(emptyList())
-                val archiveChannels = channels.filter { it.archiveDays > 0 }
-                val liveUrl = runCatching {
-                    channels.firstOrNull()?.let {
-                        graph.content.liveUrl(profile, it, settings.streamFormat)
-                    }
-                }.getOrNull()
-                val vodUrl = runCatching {
-                    graph.content.movies(profile.id).first().firstOrNull()
-                        ?.let { graph.content.vodUrl(profile, it) }
-                }.getOrNull()
-                val catchupUrl = runCatching {
-                    archiveChannels.firstOrNull()?.let { ch ->
-                        tv.enktel.app.data.xtream.XtreamClient.timeshiftUrl(
-                            profile,
-                            ch.streamId,
-                            System.currentTimeMillis() - 30 * 60_000L,
-                            5,
-                        )
-                    }
-                }.getOrNull()
-
-                // Cache is keyed on the line actually being probed, so it is
-                // only consultable once the sample URLs are known.
-                val hash = DiagnosticsCache.lineHash(
-                    profile.server, profile.username, liveUrl, vodUrl, catchupUrl,
-                )
-                if (!force && DiagnosticsCache.cached(hash, settings) != null) {
-                    status = ""
-                    return@launch
-                }
-
-                // Sample what the guide claims is on air right now across a
-                // handful of channels — enough for a median, cheap enough not
-                // to matter. A single channel could be legitimately odd.
-                val nowMs = System.currentTimeMillis()
-                val nowProgrammes = mutableListOf<Pair<Long, Long>>()
-                runCatching {
-                    // Plain loop rather than a sequence: nowNext suspends, and
-                    // a suspending call cannot cross a Sequence boundary.
-                    channels.filter { it.epgId.isNotBlank() }.take(8).forEach { ch ->
-                        graph.db.epgDao().nowNext(profile.id, ch.epgId, nowMs, 1)
-                            .forEach { nowProgrammes += it.startMs to it.endMs }
-                    }
-                }
-
-                val r = PanelDoctor.run(
-                    // Diagnostics client: a 403 from the panel is a finding to
-                    // report, not a condition to fail over out of. See
-                    // AppGraph.diagHttp.
-                    http = graph.diagHttp,
-                    profile = profile,
-                    xtream = graph.xtream,
-                    liveUrl = liveUrl,
-                    vodUrl = vodUrl,
-                    catchupUrl = catchupUrl,
-                    channelsWithArchive = archiveChannels.size,
-                    nowProgrammes = nowProgrammes,
-                    settings = settings,
-                    onProgress = { status = it },
-                )
-                DiagnosticsCache.store(r, hash, settings)
-            } catch (e: Exception) {
-                // A diagnostic that throws when the thing it diagnoses is
-                // broken is useless exactly when it is needed.
-                DiagnosticsCache.store(
-                    PanelReport(
-                        profileId = profile.id,
-                        ranAtMs = System.currentTimeMillis(),
-                        error = e.message ?: e.javaClass.simpleName,
-                    ),
-                    DiagnosticsCache.lineHash(profile.server, profile.username),
-                    runCatching { currentSettings() }.getOrDefault(PlaybackSettings()),
-                )
-            } finally {
-                running = false
-                status = ""
-            }
-        }
+    fun run(force: Boolean, stopPlaybackFirst: Boolean = false) {
+        PanelDoctorRunner.start(graph, profile, force, stopPlaybackFirst)
     }
 
     fun applyAndRerun() {
@@ -226,8 +125,33 @@ fun PanelDoctorSection(graph: AppGraph, profile: Profile, scope: CoroutineScope)
                 "the Matroska seek index and catch-up — then recommends settings to match it.",
             color = EnktelTextDim, fontSize = 12.sp,
         )
+        Text(
+            "Uses one connection at a time, and none while something plays or downloads here.",
+            color = EnktelTextDim, fontSize = 11.sp,
+        )
         if (running && status.isNotBlank()) {
             Text(status, color = EnktelBlue, fontSize = 12.sp)
+        }
+        notice?.let { Text(it, color = EnktelLive, fontSize = 12.sp) }
+        if (!running && otherDiagnostic != null && otherDiagnostic != "Panel Doctor") {
+            Text(
+                "$otherDiagnostic is using the line. Panel Doctor waits until it finishes.",
+                color = EnktelTextDim, fontSize = 12.sp,
+            )
+        }
+        // Playing here holds the line's connection. Offering to stop it is the
+        // honest choice: checking alongside it would need a second one.
+        if (!running && playing) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "Something is playing on this device, so the stream checks would need a second connection.",
+                    color = EnktelTextDim, fontSize = 12.sp,
+                )
+                FocusButton(
+                    "■ Stop playback and diagnose",
+                    onClick = { run(force = true, stopPlaybackFirst = true) },
+                )
+            }
         }
 
         val r = report
@@ -235,6 +159,8 @@ fun PanelDoctorSection(graph: AppGraph, profile: Profile, scope: CoroutineScope)
             r.error?.let {
                 Text("Diagnostics failed: $it", color = EnktelLive, fontSize = 12.sp)
             }
+            if (r.account.queried) AccountCard(r)
+            LineUseCard(r)
             if (r.structure.queried) StructureCard(r)
             if (r.epg.measured) EpgCard(r)
             r.live?.let { ContainerCard("LIVE", it) }
@@ -296,6 +222,7 @@ private fun r_of(r: PanelReport?): PanelReport? = r
 private fun ContainerCard(label: String, f: ContainerFacts) {
     Card {
         Text("$label — ${f.detected}", color = Color_White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        if (f.sampleName.isNotBlank()) Text("Sample: ${f.sampleName}", color = EnktelTextDim, fontSize = 11.sp)
         f.error?.let { Text(it, color = EnktelLive, fontSize = 11.sp) }
         if (f.declaredContentType.isNotBlank()) {
             Row2(
@@ -312,13 +239,9 @@ private fun ContainerCard(label: String, f: ContainerFacts) {
         val rg = f.range
         if (rg.tested) {
             Row2(
-                "HEAD",
-                when {
-                    !rg.headSupported -> "rejected — GET is the authoritative test"
-                    rg.headAcceptsRanges -> "Accept-Ranges: bytes"
-                    else -> "no Accept-Ranges advertised"
-                },
-                if (rg.headAcceptsRanges) EnktelOk else EnktelTextDim,
+                "Accept-Ranges",
+                if (rg.acceptRangesHeader) "bytes" else "not advertised (the ranged request is the real test)",
+                if (rg.acceptRangesHeader) EnktelOk else EnktelTextDim,
             )
             Row2(
                 "Byte ranges",
@@ -365,6 +288,83 @@ private fun ContainerCard(label: String, f: ContainerFacts) {
         }
     }
 }
+
+@Composable
+private fun AccountCard(r: PanelReport) {
+    val a = r.account
+    Card {
+        Text("ACCOUNT", color = Color_White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        a.error?.let { Text(it, color = EnktelLive, fontSize = 11.sp) }
+        if (a.status.isNotBlank()) {
+            Row2("Status", a.status + if (a.isTrial) " (trial)" else "", if (a.isActive) EnktelOk else EnktelLive)
+        }
+        if (a.error == null) {
+            val days = a.daysLeft()
+            Row2(
+                "Expires",
+                when {
+                    days == null -> "no expiry set"
+                    days < 0 -> "${formatDate(a.expiresAtMs)} — expired"
+                    else -> "${formatDate(a.expiresAtMs)} ($days days left)"
+                },
+                when {
+                    days == null -> Color_White
+                    days < 0 -> EnktelLive
+                    days <= 7 -> EnktelLive
+                    else -> EnktelOk
+                },
+            )
+            Row2(
+                "Connections in use",
+                when {
+                    a.maxConnections <= 0 && a.activeConnections < 0 -> "not reported"
+                    a.maxConnections <= 0 -> "${a.activeConnections} (no limit published)"
+                    else -> "${a.activeConnections.coerceAtLeast(0)} of ${a.maxConnections}"
+                },
+                if (a.lineFull) EnktelLive else Color_White,
+            )
+            if (a.allowedFormats.isNotEmpty()) {
+                Row2("Allowed formats", a.allowedFormats.joinToString(", "))
+            }
+            if (a.serverTimezone.isNotBlank()) Row2("Panel timezone", a.serverTimezone)
+        }
+    }
+}
+
+/**
+ * How the run used the line, so "one connection at a time" can be checked
+ * rather than believed.
+ */
+@Composable
+private fun LineUseCard(r: PanelReport) {
+    val u = r.lineUse
+    Card {
+        Text("LINE USE", color = Color_White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Row2(
+            "Stream checks",
+            when (u.streamOpens) {
+                0 -> "none run"
+                1 -> "1 connection"
+                else -> "${u.streamOpens} connections, one after another"
+            },
+        )
+        Row2(
+            "Open at once",
+            if (u.streamOpens == 0) "0" else "at most ${u.peakConcurrent}",
+            if (u.peakConcurrent <= 1) EnktelOk else EnktelLive,
+        )
+        u.skippedReason?.let { Text(it, color = EnktelLive, fontSize = 11.sp) }
+        if (u.limitHit) {
+            Text(
+                "The panel refused a check for the connection limit, so the rest were stopped.",
+                color = EnktelLive, fontSize = 11.sp,
+            )
+        }
+    }
+}
+
+private fun formatDate(ms: Long): String =
+    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(ms))
 
 @Composable
 private fun StructureCard(r: PanelReport) {
@@ -442,6 +442,7 @@ private fun CatchupCard(r: PanelReport) {
     Card {
         Text("CATCH-UP / TIME-SHIFT", color = Color_White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Row2("Archive channels (synced catalogue)", c.channelsWithArchive.toString())
+        if (c.channelName.isNotBlank()) Row2("Sample channel", c.channelName)
         if (c.tested) Row2("Scheme", c.scheme.name.lowercase().replace('_', ' '))
         if (!c.tested) {
             Row2("Endpoint", c.error ?: "not tested", EnktelTextDim)
@@ -452,6 +453,22 @@ private fun CatchupCard(r: PanelReport) {
                 else c.error ?: "no (HTTP ${c.httpCode})",
                 if (c.available) EnktelOk else EnktelLive,
             )
+            if (c.shapesTried > 0) {
+                Row2(
+                    "URL shapes",
+                    when {
+                        c.available && c.workingShape == 1 -> "the player's first shape works"
+                        c.available -> "shape ${c.workingShape} of ${c.shapesTried} works — the player tries the others first"
+                        c.conclusive -> "${c.shapesTried} tried, none answered"
+                        else -> "${c.shapesTried} tried before the check stopped"
+                    },
+                    when {
+                        c.available && c.workingShape == 1 -> EnktelOk
+                        c.available -> EnktelTextDim
+                        else -> EnktelLive
+                    },
+                )
+            }
         }
     }
 }

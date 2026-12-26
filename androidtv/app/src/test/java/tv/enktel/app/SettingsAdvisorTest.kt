@@ -93,7 +93,7 @@ class SettingsAdvisorTest {
     @Test fun `time-shift is turned off when catch-up does not answer`() {
         val c = SettingsAdvisor.advise(
             defaults.copy(liveShiftEnabled = true), null, null,
-            CatchupFacts(tested = true, available = false, httpCode = 404),
+            CatchupFacts(tested = true, available = false, httpCode = 404, shapesTried = 3, conclusive = true),
         ).single { it.key == "liveShiftEnabled" }
         assertEquals("off", c.suggested)
         assertTrue(c.reason.contains("404"))
