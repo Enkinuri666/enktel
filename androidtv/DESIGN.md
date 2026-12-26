@@ -1,64 +1,60 @@
-# EnkTel TV and phone app — design: Broadcast
+# EnkTel TV and phone app — design: EnkTel 2
 
-Broadcast is the default look for anyone who has not picked a theme. It replaces Frost as that default. The other palettes stay in Settings ▸ Appearance ▸ Theme, and look exactly as before.
+EnkTel 2 replaces Broadcast and the fifteen older palettes with one look, **Night**, and six variations of it in Settings ▸ Appearance. Anyone on an old palette is moved to the nearest new one (`LEGACY_PALETTE_IDS` in `ui/theme/Theme.kt`).
 
 ## Idea
 
-Calm and content-first. The frame is a near-black neutral page with solid panels; colour comes from posters, channel logos and live scores. One cyan-blue accent, taken from the wolf logo's ring, marks focus and primary actions. Red is only for LIVE, recording and errors.
+One place for each thing. Before EnkTel 2 the same rows turned up on Home, Discover, More and Library under different names, Settings showed the account card and diagnostics buttons on every tab, and the menu had eleven entries with another eleven behind More. Now:
 
-## Colour (`PaletteBroadcast` in `ui/theme/Theme.kt`)
+- **One menu**: Search, Home, Live TV, Guide, Sports, Movies, Series, Library, Settings (TV rail). Phones get Home, Live, Movies, Series, Sports, Library in the bar, with Search and Settings as round buttons at the top right of every main screen. There is no More sheet.
+- **Sections have tabs**: Live TV is Channels · Guide · On now · Catch-up; Movies is Movies · Series · Platforms · Coming soon; Library is Watchlist · My lists · Downloads · Recordings. The strip is `SectionTabs` (`ui/ds/SectionTabs.kt`) and `SECTION_TABS` in `TvNavRail.kt` is the list. `NavMenuTest` checks every destination is reachable.
+- **Each thing once**: Continue watching lives on Home and in Library; new titles on Home; platforms only on Platforms; a finished download once in Downloads.
+
+## Colour (`PaletteNight`)
 
 | token | value | use |
 |---|---|---|
-| bg | `#07090C` | page |
-| surface | `#11151B` | cards, rail, tab bar, panels |
-| surfaceHigh | `#1A2029` | focused card, selected rail row, logo-less plates |
-| border | `#2A323E` | hairlines |
-| text | `#F3F5F8` | primary text |
-| textDim | `#A3ACB9` | secondary text |
-| textFaint | `#6B7480` | metadata |
-| primary | `#2EC4FF` | focus ring, primary action, progress |
-| primaryDeep | `#1593CC` | pressed, second stop of the brand sweep |
-| secondary | `#8B7BFF` | sparing second accent (the logo's IPTV badge) |
-| live | `#FF3B4E` | LIVE, recording, errors |
-| ok / warn | `#2DD4A3` / `#FBBF24` | status |
+| bg | `#09090D` | page |
+| surface | `#15151C` | cards, rows, bars |
+| surfaceHigh | `#20202A` | buttons, chips, plates |
+| border | `#33333F` | hairlines |
+| text | `#F5F5F8` | primary text, selected chip and tab fill |
+| textDim | `#A9A9B8` | secondary text |
+| textFaint | `#71717F` | counts, metadata |
+| primary | `#A796FF` | focus ring, progress, active state |
+| secondary | `#2ED3F5` | second stop of the brand sweep |
+| live | `#FF4D6D` | LIVE, recording, errors |
+| ok / warn | `#34D399` / `#FBBF24` | status |
 
-All values pass `PaletteContrastTest`. The brand gradient is the accent alone (`#2EC4FF` → `#1593CC`), drawn only where a sweep already exists (splash, hero scrim, the rail's selection stripe).
+Selection is drawn in white with dark text (chips, tabs, bar), so the violet accent is kept for focus and progress. All palettes pass `PaletteContrastTest`.
 
 ## Type (`ui/theme/Type.kt`)
 
-- **Barlow Condensed** (SemiBold, Bold): `EnktelType.display` and `headline`, screen titles, scorelines and the channel-number entry. Exposed as `EnktelDisplayFamily` for one-off numbers.
-- **Inter** (Regular, Medium, SemiBold, Bold): every other role, and every `Text` that names no style (via `EnktelBrandTypography`).
-- Sizes and roles are unchanged. Both faces are SIL OFL; licences in `androidtv/licenses/`.
-- Only palettes with `brandType = true` use them. The older palettes keep the system font.
+**Manrope** throughout (Regular to ExtraBold). Display and headline are ExtraBold with slightly tight tracking. SIL OFL; licence in `androidtv/licenses/`.
 
-## Shape and spacing
+## Shape and focus
 
-Unchanged: `EnktelRadius` and `EnktelSpacing` (4 dp rhythm). Cards `md`/`lg`, sheets `xl`, chips pill.
+`EnktelRadius`: 4, 8, 12, 16, 24 dp, and pills for chips, tabs and buttons. `DesignTokensTest` fails on any other corner radius. Focus is a 3 dp accent ring with a soft glow, the same on every focusable.
 
-## Surfaces
+## Building blocks (`ui/ds/`)
 
-Palettes with `solid = true` draw:
-
-- **Panels on the page** (`frostedGlass`): an opaque `surface` card with a `border` hairline. Panels over video pass `overVideo = true` and keep their glass.
-- **TV nav rail:** a full-height opaque column with one hairline. The selected row is `surfaceHigh`.
-- **Phone tab bar:** a flush opaque bar with a hairline above it, not a floating pill.
-- **Home category tiles:** neutral cards. The category hue stays on the icon and its disc. Focus is the accent ring.
-- **Logo and poster placeholders** (`Monogram`): a `surfaceHigh` plate with initials in the display face and a short bar in the name's hue.
+- `EnkTopBar`: screen title, one-line subtitle, round actions on the right.
+- `EnkIconButton`, `EnkPill`, `LivePill`, `EnkProgress`, `EnkEmptyState`.
+- `SettingsGroup`, `SettingsRow`, `SettingsSwitchRow`, `SettingsChoiceRow`, `SettingsInfoRow`: grouped-list settings.
+- `SectionTabs`, `LiveSectionHeader`, `LibrarySectionHeader`, `MainScreenActions`.
+- `PlayerAction` (players) and `EnkActionTile` (details pages): a round button with its name under it.
 
 ## Screens
 
-Under Broadcast only; every other palette keeps its old layout.
+- **Home**: hero, Continue watching, your channels on now, Sport today, Top 10, Balkan films and series, New films, New series, Because you watched, Top rated, By mood.
+- **Live TV**: channel rows with logo, number, programme and time left; one chip row (Favourites, All, cleaned-up categories, Radio, Hidden). Opens on Favourites when there are any. Provider tags such as `|AU| ● AUSTRALIA` read as `Australia` (`ChannelFilters.categoryLabel`).
+- **Movies and Series**: one chip row of categories, one row of sort plus a Filters button, search behind the header's button.
+- **Details**: Play on its own, then Watchlist, Favourite, Trailer, Download, Share and IMDb as named round buttons.
+- **Sports**: Live / Scores / Replays instead of one long page; My teams is a chip; multi-view is a button.
+- **Search**: channels, matches and guide hits as rows, six at a time; films and series as posters.
+- **Settings**: a list of ten areas (two panes on a TV); each opens one page. "Find a setting" searches them.
+- **Players**: on a phone, a top bar (minimise, channel or title, cast, picture-in-picture) and six named buttons; the rest is under More. The film player puts play and skip in the middle on a phone.
 
-- **More:** two groups under plain headings, "Find something to watch" and "Your library", instead of one grid.
-- **TV guide:** 50 dp rows instead of 56, a 184 dp channel column instead of 210, and unpicked category groups in `textDim`.
-- **Sign-in on a television:** opens on the phone code. Typing with the remote is a button underneath it. The form's logo is smaller. Phones still open on the form.
-- **Search:** the scopes are chips with their counts, and a scope with no results is left out.
+## Not changed
 
-## Focus
-
-3 dp accent ring, 16 dp glow at 45 %, scale 1.05. Same on every focusable.
-
-## Not changed by Broadcast
-
-Features, navigation, D-pad and remote behaviour, voice, deep links, the player's glass chrome, the sign-in backdrop, the EPG genre colours and every other palette.
+Playback, downloads, recording, the guide's data, voice, deep links, D-pad behaviour and the backend.

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -213,8 +214,11 @@ fun GlassChip(
         modifier = modifier.tapClick(onClick),
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) accent.copy(alpha = 0.22f) else EnktelText.copy(alpha = 0.06f),
-            contentColor = if (selected) EnktelText else EnktelTextDim,
+            // EnkTel 2: the chosen chip is a solid light pill with dark ink, the
+            // others are quiet charcoal. A tinted outline was too close to the
+            // focus ring to tell apart from the sofa.
+            containerColor = if (selected) EnktelText else tv.enktel.app.ui.theme.EnktelSurfaceHigh,
+            contentColor = if (selected) tv.enktel.app.ui.theme.EnktelBg else EnktelTextDim,
             focusedContainerColor = accent,
             focusedContentColor = inkOn(accent),
             pressedContainerColor = accent,
@@ -225,7 +229,7 @@ fun GlassChip(
             border = androidx.tv.material3.Border(
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    if (selected) accent.copy(alpha = 0.75f) else EnktelText.copy(alpha = 0.10f),
+                    if (selected) EnktelText else Color.Transparent,
                 ),
                 shape = shape,
             ),
@@ -242,7 +246,7 @@ fun GlassChip(
         ),
     ) {
         Row(
-            Modifier.height(34.dp).padding(start = if (drawn != null) 11.dp else 14.dp, end = 14.dp),
+            Modifier.height(36.dp).padding(start = if (drawn != null) 12.dp else 16.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -491,97 +495,60 @@ fun PosterCard(
         label = "posterLift",
     )
 
+    // EnkTel 2: the title and the line under it sit below the artwork, not
+    // printed over its bottom third. Box art already carries the title in its
+    // own lettering, and a white caption on a scrim covered it; on a phone the
+    // two titles were often the same words twice. The card is now the picture,
+    // and the words are in the page's own type.
+    androidx.compose.foundation.layout.Column(Modifier.width(w)) {
     Surface(
         onClick = { NavSounds.open(); onClick() },
         modifier = modifier
-            .width(w)
+            .fillMaxWidth()
             // Drawn, not laid out. An `offset` here moves the card's focus
-            // rect as well as its picture, which makes the cards either side
-            // of a focused one count as "below" it and leaves a D-pad
-            // ping-ponging along the rail instead of reaching the next one.
-            // See focusLift.
+            // rect as well as its picture; see focusLift.
             .focusLift(lift)
-            // NB: no .shadow() here. This is the misaligned "glowing box".
-            //
-            // tv-material applies focusedScale to the Surface's own graphics
-            // layer. A .shadow() written on the modifier chain *outside* that
-            // Surface is not inside the scaled layer, so on focus it kept
-            // drawing at 100 % while the bordered card drew at 105–108 % — a
-            // brand-tinted rectangle sitting visibly offset from the card it
-            // was supposed to be lighting, growing more wrong the further from
-            // the screen centre the card sat.
-            //
-            // This is the same fault that was found and fixed in NavRailItem;
-            // the fix was never carried across to the posters, which is why the
-            // misaligned box was still being reported after the rail was clean.
-            // The glow now lives on the inner Box below, inside the scaled
-            // layer, so it shares one set of bounds with the border.
+            // No .shadow() on this chain: it would sit outside tv-material's
+            // scaled layer and draw at the wrong size. The glow lives on the
+            // inner Box below.
             .tapClick { NavSounds.open(); onClick() }.onFocusChanged {
             val wasFocused = focused
             focused = it.isFocused
             if (!wasFocused && it.isFocused) NavSounds.click()
             focusedPoster?.report(it.isFocused, imageUrl)
         },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             focusedContainerColor = Color.Transparent,
         ),
-        // v1.35.0 — ring width and scale come from the active palette's focus
-        // tokens instead of being pinned here. Deep Space specifies a tighter
-        // 2 dp ring at 1.05×; the older palettes keep the v1.30.0 4 dp / 1.08×
-        // treatment via the token defaults, so nothing regresses for a user
-        // who has picked one of them.
         scale = ClickableSurfaceDefaults.scale(focusedScale = EnktelFocusScale),
         border = ClickableSurfaceDefaults.border(
-            // The focus ring is the most-seen element when navigating a rail
-            // with a remote, so it carries the brand spectrum rather than a
-            // flat accent — the identity reads on every poster you land on,
-            // even under full artwork.
             focusedBorder = androidx.tv.material3.Border(
-                border = androidx.compose.foundation.BorderStroke(
-                    EnktelFocusRingWidth,
-                    Brush.linearGradient(EnktelBrandGradient),
-                ),
-                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(EnktelFocusRingWidth, EnktelBlue),
+                shape = RoundedCornerShape(12.dp),
             ),
         ),
     ) {
-        // Cinematic poster treatment: image fills the card, title/subtitle sit on a
-        // bottom gradient scrim baked into the artwork (Netflix-style caption).
         Box(
             Modifier
-                .width(w)
-                .height(h)
-                // Inside the scaled layer, so the glow tracks the card exactly.
-                // `elevation` carries the resting depth and focus adds the
-                // brand tint, which is what the two separate shadows used to do
-                // between them — one of which was drawing at the wrong size.
+                .fillMaxWidth()
+                // Proportions, not a fixed height: a grid cell narrower than
+                // the default width used to squash a 2:3 poster into a strip.
+                .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
                 .shadow(
                     elevation = if (focused) EnktelFocusGlowRadius else elevation,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(12.dp),
                     clip = false,
                     ambientColor = Color.Black,
                     spotColor = if (focused) EnktelFocusGlow else Color.Black,
                 )
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(EnktelSurfaceHigh),
         ) {
             if (imageUrl.isNotBlank()) {
-                // Posters used to pop in from a flat grey plate.
-                //
-                // Shimmer.kt has held a skeleton treatment since v1.19 and
-                // nothing ever called it — `shimmer()` and `PosterSkeleton`
-                // had zero call sites in the whole app. On a Fire TV Stick
-                // fetching thirty posters over a domestic connection that is
-                // the first two seconds of every rail: a wall of identical
-                // dead rectangles, which is the single cheapest-looking
-                // moment in the product.
-                //
-                // The animation is bounded by load state rather than run
-                // unconditionally behind loaded art — an infinite transition
-                // per card, thirty cards to a rail, is exactly the kind of
-                // thing that costs frames on the hardware this has to run on.
+                // A skeleton while the poster loads, bounded by load state so
+                // thirty cards in a rail are not all animating behind art.
                 var loading by remember(imageUrl) { mutableStateOf(true) }
                 if (loading) {
                     Box(
@@ -603,31 +570,13 @@ fun PosterCard(
             } else {
                 Monogram(title)
             }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.55f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.88f),
-                        )
-                    ),
-            )
-            // Rank numeral, drawn over the art at the leading edge.
-            //
-            // The hero banner has said "#3 TOP 10" since v1.27 and the rails
-            // that are literally ranked orderings — Trending, Top Rated, Top
-            // Picks — said nothing, so their order carried no meaning a viewer
-            // could see. Outlined rather than filled because a solid numeral
-            // this large fights the artwork it sits on; a stroke reads as a
-            // number laid over a poster instead of a number stamped into it.
+            // Rank numeral in a ranked rail, outlined over the art.
             if (rank > 0) {
                 Text(
                     "$rank",
                     style = TextStyle(
                         fontSize = if (wide) 44.sp else 54.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = Color.White.copy(alpha = 0.92f),
                         drawStyle = Stroke(width = 3f),
                     ),
@@ -636,27 +585,11 @@ fun PosterCard(
                         .padding(start = 6.dp, top = 2.dp),
                 )
             }
-            // Platform badge. StreamingBadges has recognised eighty services
-            // and networks since v1.22 and was wired into exactly one screen
-            // (Manage Categories), so a catalogue full of "Netflix — Action"
-            // rows rendered the brand nowhere a viewer would ever browse.
             if (platformHint.isNotBlank()) {
                 PlatformBadgeFor(
                     platformHint,
                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
                 )
-            }
-            Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
-                Text(
-                    title, fontSize = if (wide) 13.sp else 14.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = EnktelTextOnArt,
-                )
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        subtitle, style = EnktelType.caption, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, color = EnktelTextOnArtDim,
-                    )
-                }
             }
             // Resume bar, flush to the bottom edge.
             //
@@ -677,13 +610,27 @@ fun PosterCard(
                         Modifier
                             .fillMaxWidth(progress.coerceIn(0f, 1f))
                             .height(4.dp)
-                            .background(
-                                Brush.horizontalGradient(EnktelBrandGradient),
-                            ),
+                            .background(EnktelBlue),
                     )
                 }
             }
         }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(
+        title,
+        fontSize = if (wide) 13.sp else 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        color = if (focused) EnktelText else EnktelText.copy(alpha = 0.92f),
+    )
+    if (subtitle.isNotBlank()) {
+        Text(
+            subtitle, style = EnktelType.caption, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, color = tv.enktel.app.ui.theme.EnktelTextFaint,
+        )
+    }
     }
 }
 

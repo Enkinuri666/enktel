@@ -257,8 +257,26 @@ class PaletteContrastTest {
         val ids = ALL_PALETTES.map { it.id }
         assertTrue("duplicate palette ids: $ids", ids.size == ids.toSet().size)
         listOf(
-            "enktel_neon", "deep_space", "cinematic", "obsidian", "enktel_blue",
-            "crimson", "emerald", "amber", "midnight", "monochrome", "high_contrast",
+            "night", "ocean", "crimson", "emerald", "amber", "monochrome", "high_contrast",
         ).forEach { assertTrue("palette id '$it' went missing", it in ids) }
+    }
+
+    @Test
+    fun `every retired palette id still lands on a live one`() {
+        // EnkTel 2 folded fifteen palettes into seven. Each old id must resolve
+        // to a palette that exists, and never to a different one by accident.
+        val ids = ALL_PALETTES.map { it.id }.toSet()
+        listOf(
+            "broadcast", "frost", "aurora", "sunset", "enktel_neon", "deep_space",
+            "cinematic", "obsidian", "enktel_blue", "midnight",
+        ).forEach { old ->
+            val target = tv.enktel.app.ui.theme.LEGACY_PALETTE_IDS[old]
+            assertTrue("retired palette '$old' has no new home", target != null && target in ids)
+            assertTrue(
+                "retired palette '$old' resolves to ${tv.enktel.app.ui.theme.paletteFor(old).id}, not $target",
+                tv.enktel.app.ui.theme.paletteFor(old).id == target,
+            )
+        }
+        assertTrue(tv.enktel.app.ui.theme.paletteFor("crimson").id == "crimson")
     }
 }

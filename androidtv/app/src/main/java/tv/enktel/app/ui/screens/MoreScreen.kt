@@ -36,7 +36,6 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import tv.enktel.app.i18n.LocalStrings
 import tv.enktel.app.ui.components.TvNavItem
-import tv.enktel.app.ui.components.hiddenInSimpleMenu
 import tv.enktel.app.ui.components.localLabel
 import tv.enktel.app.ui.components.tapClick
 import tv.enktel.app.ui.components.tvGridFocus
@@ -61,7 +60,7 @@ import tv.enktel.app.ui.theme.EnktelTextDim
  */
 @Composable
 fun MoreScreen(onSelect: (String) -> Unit) {
-    val items = remember { hiddenInSimpleMenu() }
+    val items = remember { tv.enktel.app.ui.components.SECTION_TABS.values.flatten().distinctBy { it.route } }
     val t = LocalStrings.current
     // 48dp is a television's overscan gutter. On a 411dp handset it eats a
     // quarter of the width, so the tiles came out narrow enough to wrap their

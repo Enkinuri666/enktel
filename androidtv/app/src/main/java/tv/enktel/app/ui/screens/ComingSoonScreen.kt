@@ -1,5 +1,7 @@
 package tv.enktel.app.ui.screens
 
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -127,42 +129,49 @@ fun ComingSoonScreen(graph: AppGraph, nav: NavHostController) {
     ) { profile?.let { graph.content.movieTitleIndex(it.id) }.orEmpty() }
     val pad = tv.enktel.app.ui.components.rememberScreenShape().padH
 
-    Box(Modifier.fillMaxSize().background(EnktelBg)) {
+    Column(Modifier.fillMaxSize().background(EnktelBg)) {
+        // The header stays put through loading and failure, so the tabs back
+        // to Movies and Series are there even when the feed is not.
+        Column(Modifier.padding(start = pad, end = pad, top = 20.dp, bottom = 8.dp)) {
+            tv.enktel.app.ui.ds.EnkTopBar(
+                title = "Coming soon",
+                subtitle = "Films with a release date, counting down",
+                actions = {
+                    tv.enktel.app.ui.ds.EnkIconButton(
+                        androidx.compose.material.icons.Icons.Rounded.Refresh,
+                        contentDescription = "Refresh",
+                        onClick = {
+                            // Straight past the six-hour cache, because a
+                            // person pressing Refresh has said what they want.
+                            graph.appScope.launch { runCatching { graph.feed.invalidate() } }
+                            refreshTick++
+                        },
+                    )
+                    tv.enktel.app.ui.ds.EnkIconButton(
+                        androidx.compose.material.icons.Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        onClick = { nav.navigate("settings") { launchSingleTop = true } },
+                    )
+                },
+            )
+            Spacer(Modifier.height(12.dp))
+            tv.enktel.app.ui.ds.SectionTabs("vod", "comingSoon", nav)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         when {
             loading && titles.isEmpty() -> CenterMessage("Loading upcoming releases…")
             failed && titles.isEmpty() -> CenterMessage(
                 "Couldn't reach the release feed. Check the connection and try again.",
             )
             titles.isEmpty() -> CenterMessage(
-                "Nothing announced at the moment — check back soon.",
+                "Nothing announced at the moment. Check back soon.",
                 icon = androidx.compose.material.icons.Icons.Rounded.NewReleases,
             )
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 20.dp, bottom = 60.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 60.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item {
-                    Column(Modifier.padding(horizontal = pad)) {
-                        Text(
-                            "Coming Soon", color = Color.White,
-                            fontSize = if (isMobile) 24.sp else 30.sp, fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            "Films with a release date, counting down. Trailers play in EnkTel.",
-                            color = EnktelTextDim, fontSize = 13.sp,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FocusButton("↻  Refresh", onClick = {
-                                // Straight past the six-hour cache, because a
-                                // person pressing Refresh has said what they want.
-                                graph.appScope.launch { runCatching { graph.feed.invalidate() } }
-                                refreshTick++
-                            })
-                        }
-                    }
-                }
                 items(titles, key = { it.listKey() }) { t ->
                     UpcomingCard(
                         graph = graph,
@@ -177,6 +186,7 @@ fun ComingSoonScreen(graph: AppGraph, nav: NavHostController) {
                     )
                 }
             }
+        }
         }
     }
 }

@@ -285,27 +285,19 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            SectionTitle("EPG")
+            // EnkTel 2: the Live TV tabs instead of a title. The guide is one
+            // of four views of live television, and the strip says so and
+            // gets you to the others in one press.
+            tv.enktel.app.ui.ds.SectionTabs("live", "guide", nav)
             Spacer(Modifier.weight(1f))
-            tv.enktel.app.ui.components.FocusIconButton(
-                androidx.compose.material.icons.Icons.Rounded.ChevronLeft, "Previous day",
-                onClick = { dayOffset-- },
-            )
             Text(
                 TimeFormat.format("EEEE d MMMM", dayStart),
-                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                color = tv.enktel.app.ui.theme.EnktelText, fontSize = 15.sp, fontWeight = FontWeight.Bold,
             )
-            // A chevron, not a play triangle: this moves a day forward, and
-            // "▶" beside a programme guide says "start playing".
-            tv.enktel.app.ui.components.FocusIconButton(
-                androidx.compose.material.icons.Icons.Rounded.ChevronRight, "Next day",
-                onClick = { dayOffset++ },
-            )
-            Spacer(Modifier.width(6.dp))
             // Snap-back to right now. If you're on a different day it jumps you back
             // to today first. Coloured accent so it's the "safe home" like on an STB.
             FocusButton(
-                "⏱  NOW",
+                "Now",
                 accent = true,
                 onClick = { dayOffset = 0; scope.launch { scrollToNow() } },
             )
@@ -388,7 +380,7 @@ fun GuideScreen(graph: AppGraph, nav: NavHostController) {
         Spacer(Modifier.height(14.dp))
 
         if (channels.isEmpty()) {
-            CenterMessage("No channels yet — add a playlist in Settings.", icon = androidx.compose.material.icons.Icons.Rounded.LiveTv)
+            CenterMessage("No channels yet. Add a playlist in Settings.", icon = androidx.compose.material.icons.Icons.Rounded.LiveTv)
             return
         }
 

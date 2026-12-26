@@ -56,11 +56,12 @@ fun SegmentedControl(
     accent: Color = EnktelBlue,
 ) {
     if (segments.isEmpty()) return
+    val narrow = rememberScreenShape().narrow
     Row(
         modifier
-            .height(38.dp)
+            .height(42.dp)
             .clip(RoundedCornerShape(percent = 50))
-            .background(Color.White.copy(alpha = 0.05f))
+            .background(tv.enktel.app.ui.theme.EnktelSurfaceHigh)
             // Scrollable, because the track is as wide as its segments and a
             // phone is not. Search grew a sixth segment and the last two —
             // Series and Guide — ran off a 411 dp screen with no way to reach
@@ -83,15 +84,15 @@ fun SegmentedControl(
             )
             Surface(
                 onClick = { onSelect(seg.id) },
-                modifier = Modifier.height(32.dp).tapClick { onSelect(seg.id) },
+                modifier = Modifier.height(36.dp).tapClick { onSelect(seg.id) },
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(percent = 50)),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = accent.copy(alpha = alpha),
+                    // EnkTel 2: the active segment is a light pill with dark
+                    // ink, the same "chosen" language as a selected chip, so
+                    // the accent stays free to mean focus.
+                    containerColor = tv.enktel.app.ui.theme.EnktelText.copy(alpha = alpha),
                     focusedContainerColor = accent,
-                    // The selected segment is a fill of the accent, so its
-                    // label takes the ink that reads on that fill — white on
-                    // these accents measured 1.2:1 to 3.1:1.
-                    contentColor = if (selected) inkOn(accent) else EnktelTextDim,
+                    contentColor = if (selected) tv.enktel.app.ui.theme.EnktelBg else EnktelTextDim,
                     focusedContentColor = inkOn(accent),
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -103,12 +104,14 @@ fun SegmentedControl(
                 ),
             ) {
                 Box(
-                    Modifier.padding(horizontal = 16.dp).height(32.dp),
+                    // Tighter on a phone, so four tabs fit across 411 dp
+                    // without the last one sliding off the edge.
+                    Modifier.padding(horizontal = if (narrow) 13.dp else 18.dp).height(36.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (seg.count != null) "${seg.label} (${seg.count})" else seg.label,
-                        fontSize = 13.sp,
+                        if (seg.count != null) "${seg.label} · ${seg.count}" else seg.label,
+                        fontSize = 14.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

@@ -92,11 +92,11 @@ fun UserListsScreen(graph: AppGraph, nav: NavHostController) {
     }
 
     Column(Modifier.fillMaxSize().padding(top = shape.padV)) {
-        Row(Modifier.padding(horizontal = hPad), verticalAlignment = Alignment.CenterVertically) {
-            SectionTitle("My Lists")
-            Spacer(Modifier.weight(1f))
-            Text("${lists.size} lists", color = EnktelTextDim, fontSize = 12.sp)
-        }
+        tv.enktel.app.ui.ds.LibrarySectionHeader(
+            nav = nav, route = "lists",
+            subtitle = if (lists.size == 1) "1 list" else "${lists.size} lists",
+            modifier = Modifier.padding(horizontal = hPad),
+        )
         Spacer(Modifier.height(10.dp))
         Row(
             Modifier.padding(horizontal = hPad),

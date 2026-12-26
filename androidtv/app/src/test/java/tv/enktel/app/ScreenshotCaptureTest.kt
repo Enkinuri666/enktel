@@ -162,7 +162,7 @@ class ScreenshotCaptureTest {
             // The look a new viewer gets. Left unset, EnktelTheme falls back
             // to Aurora, and the 1.107.0 before/after renders showed Aurora on
             // both sides instead of Frost and Broadcast.
-            EnktelTheme(themeId = "broadcast", lang = lang) {
+            EnktelTheme(themeId = "night", lang = lang) {
                 Box(Modifier.fillMaxSize().background(EnktelBg)) { content() }
             }
         }
@@ -1157,4 +1157,46 @@ class ScreenshotCaptureTest {
 
     @Test @Config(qualifiers = TV)
     fun systemMonitorOnTelevision() = shot("system-monitor-bigscreen") { g, nav -> tv.enktel.app.ui.screens.SystemMonitorScreen(g, nav) }
+
+    // ── EnkTel 2 ─────────────────────────────────────────────────────
+
+    @Test @Config(qualifiers = PHONE)
+    fun library() = shot("library") { g, nav -> tv.enktel.app.ui.library.LibraryScreen(g, nav) }
+
+    @Test @Config(qualifiers = TV)
+    fun libraryOnTelevision() = shot("library-bigscreen") { g, nav -> tv.enktel.app.ui.library.LibraryScreen(g, nav) }
+
+    @Test @Config(qualifiers = PHONE)
+    fun shellLive() = shot("shell-live") { g, nav ->
+        tv.enktel.app.ui.mobile.MobileScaffold(nav = nav, currentRoute = "channels") { pad ->
+            Box(Modifier.padding(pad)) { tv.enktel.app.ui.live.ChannelBrowserScreen(g, nav) }
+        }
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun settingsList() = shot("settings-list") { g, nav -> tv.enktel.app.ui.screens.SettingsScreen(g, nav) }
+
+    @Test @Config(qualifiers = "w411dp-h1600dp-xhdpi")
+    fun settingsAccount() = shot("settings-account") { g, nav ->
+        tv.enktel.app.ui.screens.SettingsScreen(g, nav, initialPage = "Account")
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1600dp-xhdpi")
+    fun settingsPlayback() = shot("settings-playback") { g, nav ->
+        tv.enktel.app.ui.screens.SettingsScreen(g, nav, initialPage = "Playback")
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1600dp-xhdpi")
+    fun settingsAppearance() = shot("settings-appearance") { g, nav ->
+        tv.enktel.app.ui.screens.SettingsScreen(g, nav, initialPage = "Appearance")
+    }
+
+    @Test @Config(qualifiers = "w411dp-h1600dp-xhdpi")
+    fun settingsAdvanced() = shot("settings-advanced") { g, nav ->
+        tv.enktel.app.ui.screens.SettingsScreen(g, nav, initialPage = "Advanced")
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun mediaHub() = shot("media-hub") { g, nav -> tv.enktel.app.ui.hub.MediaHubScreen(g, nav) }
+
 }

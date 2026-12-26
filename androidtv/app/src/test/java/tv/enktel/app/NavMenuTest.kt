@@ -5,80 +5,92 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.enktel.app.ui.components.FULL_ITEMS
 import tv.enktel.app.ui.components.MORE_ITEM
-import tv.enktel.app.ui.components.SIMPLE_ITEMS
-import tv.enktel.app.ui.components.hiddenInSimpleMenu
+import tv.enktel.app.ui.components.SECTION_TABS
+import tv.enktel.app.ui.components.allReachableItems
 import tv.enktel.app.ui.components.navItemsFor
-import tv.enktel.app.ui.components.phoneMoreItems
 import tv.enktel.app.ui.mobile.MOBILE_TABS
 
 /**
- * The short menu must not lose anything.
+ * EnkTel 2 has one menu and section tabs, and nothing may fall out of both.
  *
- * Simple mode is on by default, so a destination that falls out of both the
- * rail and the More grid is one that, for most users, does not exist. That is
- * a silent failure — no crash, no log, just a feature nobody can find — and
- * the kind that survives a release.
+ * Before EnkTel 2 there was a short menu, a long menu, a More grid on the
+ * television and a More sheet on the phone, and the same destination could be
+ * in three of them at once. Now a destination is either on the menu or on a
+ * section's tab strip. A destination in neither is one nobody can reach: no
+ * crash, no log, just a feature that is gone.
  */
 class NavMenuTest {
 
+    /** Every screen the menus used to offer, by route. None may become unreachable. */
+    private val everyDestination = listOf(
+        "home", "channels", "guide", "sports", "mediaHub", "movies", "series", "downloads",
+        "settings", "discover", "recordings", "catchup", "comingSoon", "watchlist", "lists", "search",
+    )
+
     @Test
-    fun `every destination is reachable in simple mode`() {
-        val reachable = (SIMPLE_ITEMS + hiddenInSimpleMenu()).map { it.id }.toSet()
-        val missing = FULL_ITEMS.map { it.id }.toSet() - reachable
-        assertTrue("unreachable in simple mode: $missing", missing.isEmpty())
+    fun `every destination is reachable from the menu or a section`() {
+        val reachable = allReachableItems().map { it.route }.toSet()
+        val missing = everyDestination.filter { it !in reachable }
+        assertTrue("unreachable: $missing", missing.isEmpty())
     }
 
     @Test
-    fun `the more grid is exactly what the rail left out`() {
-        val shown = SIMPLE_ITEMS.map { it.id }.toSet()
-        val hidden = hiddenInSimpleMenu().map { it.id }
-        assertTrue("More repeats a rail item: ${hidden.filter { it in shown }}", hidden.none { it in shown })
-        assertEquals(FULL_ITEMS.size, shown.size + hidden.size)
-    }
-
-    @Test
-    fun `simple mode is shorter than full, and not by one`() {
-        // Guards the case where someone adds to SIMPLE_ITEMS until the two are
-        // the same list and the mode stops meaning anything.
-        assertTrue(
-            "simple menu has ${navItemsFor(true).size} entries against ${FULL_ITEMS.size}",
-            navItemsFor(true).size <= FULL_ITEMS.size * 2 / 3,
-        )
-    }
-
-    @Test
-    fun `the full menu is unchanged by the preference`() {
+    fun `the menu is one list, whatever the old preference says`() {
+        assertEquals(FULL_ITEMS, navItemsFor(true))
         assertEquals(FULL_ITEMS, navItemsFor(false))
     }
 
     @Test
-    fun `more is last, and only in simple mode`() {
-        assertEquals(MORE_ITEM, navItemsFor(true).last())
-        assertTrue(navItemsFor(false).none { it.id == MORE_ITEM.id })
+    fun `the menu stays short`() {
+        assertTrue("${FULL_ITEMS.size} entries is a list of screens, not a menu", FULL_ITEMS.size <= 9)
     }
 
     @Test
-    fun `the essentials stay on the rail`() {
-        // The v1.89 redesign's rail. Changing the claim is fine; changing it
-        // by accident is not.
-        val ids = SIMPLE_ITEMS.map { it.id }
+    fun `the main destinations are on the menu, in order`() {
+        // Changing the claim is fine; changing it by accident is not.
         assertEquals(
-            listOf("home", "live", "guide", "sports", "movies", "series", "downloads", "settings"),
-            ids,
+            listOf("search", "home", "live", "guide", "sports", "movies", "series", "library", "settings"),
+            FULL_ITEMS.map { it.id },
         )
     }
 
     @Test
-    fun `no destination appears twice in either menu`() {
-        for (menu in listOf(navItemsFor(true), navItemsFor(false))) {
-            val ids = menu.map { it.id }
-            assertEquals("duplicate in $ids", ids.size, ids.toSet().size)
+    fun `more is no longer on any menu`() {
+        assertTrue(FULL_ITEMS.none { it.id == MORE_ITEM.id })
+        assertTrue(SECTION_TABS.values.flatten().none { it.id == MORE_ITEM.id })
+    }
+
+    @Test
+    fun `no destination appears twice in the menu or in one section`() {
+        val ids = FULL_ITEMS.map { it.route }
+        assertEquals("duplicate in $ids", ids.size, ids.toSet().size)
+        SECTION_TABS.forEach { (section, tabs) ->
+            val routes = tabs.map { it.route }
+            assertEquals("duplicate in $section: $routes", routes.size, routes.toSet().size)
         }
     }
 
     @Test
-    fun `every menu entry routes somewhere`() {
-        for (item in FULL_ITEMS + MORE_ITEM) {
+    fun `live tv carries the guide, what is on now and catch-up`() {
+        val live = SECTION_TABS.getValue("live").map { it.route }
+        assertEquals(listOf("channels", "guide", "mediaHub", "catchup"), live)
+    }
+
+    @Test
+    fun `movies and series share one strip with platforms and coming soon`() {
+        val vod = SECTION_TABS.getValue("vod").map { it.route }
+        assertEquals(listOf("movies", "series", "discover", "comingSoon"), vod)
+    }
+
+    @Test
+    fun `library holds the viewer's own things`() {
+        val library = SECTION_TABS.getValue("library").map { it.route }.toSet()
+        assertEquals(setOf("watchlist", "lists", "downloads", "recordings"), library)
+    }
+
+    @Test
+    fun `every entry routes somewhere and has a name`() {
+        for (item in allReachableItems() + MORE_ITEM) {
             assertTrue("${item.id} has no route", item.route.isNotBlank())
             assertTrue("${item.id} has no label", item.label.isNotBlank())
         }
@@ -86,23 +98,11 @@ class NavMenuTest {
 
     @Test
     fun `every destination is reachable on a phone`() {
-        val bar = MOBILE_TABS.map { it.route }.toSet()
-        val reachable = bar + phoneMoreItems(bar).map { it.route }
-        val missing = FULL_ITEMS.map { it.route }.filter { it !in reachable }
+        // The bar, plus the Search and Settings buttons every main screen
+        // carries, plus the section tabs.
+        val reachable = MOBILE_TABS.map { it.route }.toSet() + setOf("search", "settings") +
+            SECTION_TABS.values.flatten().map { it.route }
+        val missing = everyDestination.filter { it !in reachable }
         assertTrue("unreachable on a phone: $missing", missing.isEmpty())
-    }
-
-    @Test
-    fun `media hub is in the phone's more sheet`() {
-        val bar = MOBILE_TABS.map { it.route }.toSet()
-        assertTrue(phoneMoreItems(bar).any { it.route == "mediaHub" })
-    }
-
-    @Test
-    fun `the phone's more sheet repeats nothing from the bar`() {
-        val bar = MOBILE_TABS.map { it.route }.toSet()
-        val sheet = phoneMoreItems(bar).map { it.route }
-        assertTrue("on both: ${sheet.filter { it in bar }}", sheet.none { it in bar })
-        assertEquals(sheet.size, sheet.toSet().size)
     }
 }

@@ -1,0 +1,84 @@
+name: Design screenshots
+
+# Renders the app's screens with Robolectric (ScreenshotCaptureTest and
+# SportsHubScreenshotTest) and publishes the PNGs to the `design-shots` branch
+# under shots/<branch>/, so a redesign can be looked at without a device.
+#
+# Runs on pushes to redesign branches only. Nothing here touches main, and the
+# branch it writes to holds pictures and nothing else.
+
+on:
+  push:
+    branches: ['redesign/**']
+    paths:
+      - 'androidtv/**'
+      - '.github/workflows/design-shots.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: design-shots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: androidtv
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK 37.1
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.1" "build-tools;37.0.0"
+        working-directory: .
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('androidtv/gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
+      - name: Render phone and TV screens
+        run: |
+          OUT="$RUNNER_TEMP/shots"
+          mkdir -p "$OUT"
+          ./gradlew :app:testMobileDebugUnitTest :app:testTvDebugUnitTest --no-daemon --continue \
+            -Penktel.shots=1 "-Penktel.shots.dir=$OUT" -Penktel.shots.settle=120 \
+            --tests '*ScreenshotCaptureTest' --tests '*SportsHubScreenshotTest' || echo "some shots failed"
+          ls -la "$OUT" | head -200
+
+      - name: Publish to the design-shots branch
+        working-directory: .
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          OUT="$RUNNER_TEMP/shots"
+          if [ -z "$(ls -A "$OUT" 2>/dev/null)" ]; then echo "no shots"; exit 1; fi
+          DEST="$RUNNER_TEMP/pub"
+          git config --global user.name "enktel-shots"
+          git config --global user.email "actions@users.noreply.github.com"
+          git clone --depth 1 --branch design-shots "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$DEST" \
+            || { git init "$DEST" && cd "$DEST" && git checkout --orphan design-shots && git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"; }
+          cd "$DEST"
+          SAFE="$(echo "$BRANCH" | tr '/' '_')"
+          rm -rf "shots/$SAFE"
+          mkdir -p "shots/$SAFE"
+          cp "$OUT"/*.png "shots/$SAFE/"
+          echo "${{ github.sha }}" > "shots/$SAFE/COMMIT"
+          git add -A
+          git commit -q -m "Screens for $BRANCH at ${{ github.sha }}" || echo "nothing new"
+          git push origin HEAD:design-shots

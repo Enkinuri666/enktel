@@ -131,21 +131,16 @@ fun MediaHubScreen(graph: AppGraph, nav: NavHostController) {
     val gutter = shape.padH
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.padding(start = gutter, end = gutter, top = shape.padV, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SectionTitle("Media Hub")
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "Live TV, matched to on demand",
-                color = EnktelTextDim, fontSize = 15.sp,
-            )
-        }
+        tv.enktel.app.ui.ds.LiveSectionHeader(
+            nav = nav,
+            route = "mediaHub",
+            subtitle = "What's on now, and where you can watch it from the start",
+            modifier = Modifier.padding(start = gutter, end = gutter, top = shape.padV, bottom = 14.dp),
+        )
 
         val loaded = items
         if (anyChannel?.isEmpty() == true) {
-            CenterMessage("No channels yet — add a playlist in Settings.")
+            CenterMessage("No channels yet. Add a playlist in Settings.")
             return
         }
         if (loaded == null) {
@@ -165,13 +160,13 @@ fun MediaHubScreen(graph: AppGraph, nav: NavHostController) {
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "The Media Hub shows channels whose guide has a programme airing now. " +
+                        "This page lists channels whose guide has a programme on air now. " +
                             "Refresh the guide to download it again and match more of your channels to it.",
                         color = EnktelTextDim, fontSize = 13.sp, textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(14.dp))
                     FocusButton(
-                        if (refreshing) "Refreshing the guide…" else "Refresh EPG",
+                        if (refreshing) "Refreshing the guide…" else "Refresh the guide",
                         accent = true,
                         onClick = {
                             if (!refreshing) {
@@ -199,7 +194,7 @@ fun MediaHubScreen(graph: AppGraph, nav: NavHostController) {
             if (onDemand.isNotEmpty()) {
                 item {
                     HubRail(
-                        title = "On Now — Also On Demand",
+                        title = "On now, and on demand from the start",
                         items = onDemand,
                         gutter = gutter,
                         onOpen = { nav.navigate(it) },
@@ -209,7 +204,7 @@ fun MediaHubScreen(graph: AppGraph, nav: NavHostController) {
             if (liveOnly.isNotEmpty()) {
                 item {
                     HubRail(
-                        title = "On Now — Live",
+                        title = "On now, live only",
                         items = liveOnly,
                         gutter = gutter,
                         onOpen = { nav.navigate(it) },

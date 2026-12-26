@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         val graph = (application as EnktelApp).graph
 
         setContent {
-            val themeId by graph.settings.theme.collectAsStateWithLifecycle(initialValue = "broadcast")
+            val themeId by graph.settings.theme.collectAsStateWithLifecycle(initialValue = tv.enktel.app.ui.theme.DEFAULT_PALETTE_ID)
             val opacityPct by graph.settings.uiOpacityPct.collectAsStateWithLifecycle(initialValue = 92)
             val textPct by graph.settings.textScalePct.collectAsStateWithLifecycle(initialValue = 100)
             // "system" is the default and is resolved here rather than stored,
@@ -1138,6 +1138,7 @@ private fun MainNav(
         // from the guide, or from a deep link.
         composable("channels") { tv.enktel.app.ui.live.ChannelBrowserScreen(graph, nav) }
         composable("lists") { tv.enktel.app.ui.lists.UserListsScreen(graph, nav) }
+        composable("library") { tv.enktel.app.ui.library.LibraryScreen(graph, nav) }
         composable("live?ch={ch}") { back ->
             LivePlayerScreen(graph, nav, initialChannelKey = back.arguments?.getString("ch").orEmpty())
         }
@@ -1413,25 +1414,10 @@ private fun MainNav(
         if (immersive) {
             movableNavHost(androidx.compose.foundation.layout.PaddingValues(0.dp))
         } else {
-            // The rail's contents follow the "simple menu" preference, which
-            // defaults on. See SettingsStore.simpleMenu and navItemsFor.
-            val simpleMenu by graph.settings.simpleMenu
-                .collectAsStateWithLifecycle(initialValue = true)
-
-            // Told once, to the people who had the long menu yesterday. See
-            // SettingsStore.simpleMenuNoticeSeen for why it is not shown to a
-            // fresh install.
-            val menuNoticeSeen by graph.settings.simpleMenuNoticeSeen
-                .collectAsStateWithLifecycle(initialValue = true)
-            val toaster = tv.enktel.app.ui.components.LocalToaster.current
-            LaunchedEffect(simpleMenu, menuNoticeSeen) {
-                if (simpleMenu && !menuNoticeSeen) {
-                    toaster.info("The menu is shorter now — everything else is under More.")
-                    graph.settings.setSimpleMenuNoticeSeen(true)
-                }
-            }
+            // EnkTel 2 has one menu. The "simple menu" preference and the
+            // one-off notice about it are no longer read.
             tv.enktel.app.ui.components.TvNavShell(
-                items = tv.enktel.app.ui.components.navItemsFor(simpleMenu),
+                items = tv.enktel.app.ui.components.FULL_ITEMS,
                 currentRoute = currentRoute,
                 focusKey = entry?.id,
                 // A TV remote can't tap a floating window, and letting the dock

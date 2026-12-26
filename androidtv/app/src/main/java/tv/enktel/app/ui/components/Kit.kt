@@ -73,7 +73,7 @@ enum class ButtonKind {
 }
 
 /** The height every tappable control shares, so a row of mixed ones sits on one line. */
-val ControlHeight: Dp = 40.dp
+val ControlHeight: Dp = 44.dp
 
 /** How far a control grows under the D-pad. Small: neighbours must not be overlapped. */
 internal const val CONTROL_FOCUS_SCALE = 1.04f
@@ -99,7 +99,9 @@ internal fun ControlSurface(
     onClick: () -> Unit,
     kind: ButtonKind,
     modifier: Modifier = Modifier,
-    shape: Shape = EnktelRadius.shapeMd,
+    // EnkTel 2: every control is a pill. Rounded rectangles stay for cards and
+    // rows, which hold more than one line; a single label reads as a pill.
+    shape: Shape = EnktelRadius.shapePill,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val accent = EnktelBlue
@@ -313,36 +315,35 @@ fun SectionHeader(
     // The default accent-bar wears the brand spectrum; a header given a
     // meaningful accent (the live red over what's on air) keeps that flat
     // colour so its meaning is not diluted into the gradient.
+    // EnkTel 2 drops the coloured bar in front of every heading: it was the
+    // loudest thing on Home, repeated a dozen times down the page. A heading
+    // is now just the words, set large. A header given a meaningful accent
+    // (the live red over what is on air) keeps a small dot in that colour.
     val defaultAccent = accent == EnktelBlue
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .width(4.dp)
-                .height(20.dp)
-                .clip(EnktelRadius.shapeXs)
-                .then(
-                    if (defaultAccent) {
-                        Modifier.background(Brush.verticalGradient(EnktelBrandGradient))
-                    } else {
-                        Modifier.background(accent)
-                    },
-                ),
-        )
-        Spacer(Modifier.width(10.dp))
+        if (!defaultAccent && icon == null) {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(EnktelRadius.shapePill)
+                    .background(accent),
+            )
+            Spacer(Modifier.width(10.dp))
+        }
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
         }
         Text(
             Glyphs.strip(title),
-            style = EnktelType.title,
+            style = EnktelType.title.copy(fontSize = androidx.compose.ui.unit.TextUnit(20f, androidx.compose.ui.unit.TextUnitType.Sp), fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, letterSpacing = androidx.compose.ui.unit.TextUnit(-0.2f, androidx.compose.ui.unit.TextUnitType.Sp)),
             color = EnktelText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (count != null) {
-            Spacer(Modifier.width(10.dp))
-            Text("$count", style = EnktelType.subtitle, color = EnktelTextDim)
+            Spacer(Modifier.width(8.dp))
+            Text("$count", style = EnktelType.subtitle, color = tv.enktel.app.ui.theme.EnktelTextFaint)
         }
         if (note.isNotBlank()) {
             Spacer(Modifier.width(12.dp))

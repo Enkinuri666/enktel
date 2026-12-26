@@ -5,6 +5,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Theaters
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -111,157 +112,83 @@ fun rememberParentalGate(graph: AppGraph, kind: String): ParentalGateState {
 }
 
 /**
- * The category picker, as a control rather than a column.
+ * The top of the film and series browsers.
  *
- * The sidebar this replaces held 168 dp of the screen open at all times for a
- * list most viewers touch once a session. On a television that is a column of
- * posters' worth of width given over to navigation, which is why the artwork
- * read as tucked into a corner of its own screen. Here the current category is
- * a single button and the grid gets the whole width.
+ * EnkTel 2 puts the four ways into the library in one strip: Movies, Series,
+ * Platforms and Coming soon. Before, Platforms and Coming soon were only on
+ * the More sheet and the Discover screen repeated the films' own rows, so the
+ * same posters turned up in three places under three names.
+ *
+ * Categories are a single row of chips on every screen size. Provider names
+ * are cleaned up the same way the live channel list does it, so a phone no
+ * longer shows "|EN| ● NETFLIX MOVIES" as a button.
  */
 @Composable
-private fun CategoryBar(
+private fun VodHeader(
     title: String,
-    current: String,
-    onOpen: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SectionTitle(title)
-        Spacer(Modifier.width(14.dp))
-        FocusButton(
-            "Categories · $current",
-            icon = androidx.compose.material.icons.Icons.Rounded.Tune,
-            onClick = onOpen,
-        )
-    }
-}
-
-/**
- * The category list, on top of the posters instead of beside them.
- *
- * Keeps the locked-category behaviour the sidebar had: a locked row prompts
- * for the PIN and leaves the selection alone, so the dialog stays open rather
- * than closing on a category the viewer was not let into.
- */
-@Composable
-private fun CategoryPickerDialog(
-    title: String,
-    categories: List<Pair<String, String>>, // id to name
-    selected: String?,
+    route: String,
+    count: Int?,
+    nav: NavHostController,
+    categories: List<tv.enktel.app.data.db.Category>,
+    cat: String?,
     isLocked: (String) -> Boolean,
     onLocked: (String) -> Unit,
-    onPick: (String?) -> Unit,
-    onDismiss: () -> Unit,
+    onCat: (String?) -> Unit,
+    searchOpen: Boolean,
+    onToggleSearch: () -> Unit,
 ) {
-    val first = tv.enktel.app.ui.components.rememberModalFocus(onDismiss)
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(0.72f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth(0.9f).fillMaxHeight(0.82f)
-                .background(EnktelSurfaceHigh, RoundedCornerShape(16.dp))
-                .padding(20.dp)
-                .modalFocusTrap(),
-        ) {
-            SectionTitle(title)
+    val tvLayout = tv.enktel.app.BuildConfig.FLAVOR == "tv"
+    val gutter = if (tvLayout) tv.enktel.app.ui.ds.EnkGutterTv else tv.enktel.app.ui.ds.EnkGutterPhone
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+        tv.enktel.app.ui.ds.EnkTopBar(
+            title = title,
+            subtitle = when (count) {
+                null -> ""
+                1 -> "1 title"
+                else -> "%,d titles".format(count)
+            },
+            modifier = Modifier.padding(horizontal = gutter),
+            actions = {
+                tv.enktel.app.ui.ds.EnkIconButton(
+                    androidx.compose.material.icons.Icons.Rounded.Search,
+                    contentDescription = "Search $title",
+                    onClick = onToggleSearch,
+                    container = if (searchOpen) tv.enktel.app.ui.theme.EnktelText.copy(alpha = 0.16f) else EnktelSurfaceHigh,
+                )
+                tv.enktel.app.ui.ds.EnkIconButton(
+                    androidx.compose.material.icons.Icons.Rounded.Settings,
+                    contentDescription = "Settings",
+                    onClick = { nav.navigate("settings") { launchSingleTop = true } },
+                )
+            },
+        )
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.padding(horizontal = gutter)) {
+            tv.enktel.app.ui.ds.SectionTabs("vod", route, nav)
+        }
+        if (categories.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
-            LazyColumn(Modifier.weight(1f).focusRequester(first)) {
+            androidx.compose.foundation.lazy.LazyRow(
+                modifier = Modifier.tvRailFocus(),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 item {
-                    SidebarRow("All", selected == null) { onPick(null); onDismiss() }
+                    tv.enktel.app.ui.components.GlassChip(
+                        "All", selected = cat == null,
+                        onClick = { onCat(null) },
+                    )
                 }
-                items(categories) { (id, name) ->
-                    val locked = isLocked(id)
-                    SidebarRow((if (locked) "🔒 " else "") + name, selected == id) {
-                        if (locked) {
-                            onLocked(id)
-                        } else {
-                            onPick(id)
-                            onDismiss()
-                        }
-                    }
+                items(categories, key = { it.categoryId }) { c ->
+                    val locked = isLocked(c.categoryId)
+                    val label = tv.enktel.app.data.repo.ChannelFilters.categoryLabel(c.name).ifBlank { c.name }
+                    tv.enktel.app.ui.components.GlassChip(
+                        (if (locked) "🔒 " else "") + label,
+                        selected = cat == c.categoryId,
+                        onClick = { if (locked) onLocked(c.categoryId) else onCat(c.categoryId) },
+                    )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            FocusButton("Close", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
-        }
-    }
-}
-
-/**
- * v1.26.0 phone-portrait fallback: on the mobile flavor at portrait
- * widths the sidebar was eating ~40 % of the screen and squeezing the
- * poster grid down to a single column. This chip row collapses the
- * category picker into a horizontal scroll at the top of the screen so
- * the whole width is available for posters.
- */
-@Composable
-private fun CategoryChipRow(
-    title: String,
-    categories: List<Pair<String, String>>,
-    selected: String?,
-    isLocked: (String) -> Boolean = { false },
-    onLocked: (String) -> Unit = {},
-    onSelect: (String?) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
-        SectionTitle(title)
-        Spacer(Modifier.height(6.dp))
-        androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.tvRailFocus(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            item {
-                tv.enktel.app.ui.components.GlassChip(
-                    "All", selected = selected == null,
-                    accent = EnktelBlue,
-                    onClick = { onSelect(null) },
-                )
-            }
-            items(categories) { (id, name) ->
-                val locked = isLocked(id)
-                tv.enktel.app.ui.components.GlassChip(
-                    (if (locked) "🔒 " else "") + name,
-                    selected = selected == id,
-                    accent = EnktelBlue,
-                    onClick = { if (locked) onLocked(id) else onSelect(id) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SidebarRow(text: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().tapClick(onClick),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) EnktelBlue.copy(0.18f) else Color.Transparent,
-            focusedContainerColor = EnktelBlue,
-            focusedContentColor = tv.enktel.app.ui.theme.EnktelOnPrimary,
-            contentColor = if (selected) tv.enktel.app.ui.theme.EnktelText else EnktelTextDim,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Left accent stripe mirrors the ContentRail / Recordings section headers.
-            Box(
-                Modifier
-                    .width(3.dp)
-                    .height(20.dp)
-                    .background(if (selected) EnktelBlue else Color.Transparent, RoundedCornerShape(4.dp)),
-            )
-            Spacer(Modifier.width(10.dp))
-            tv.enktel.app.ui.components.GlyphText(
-                text,
-                style = tv.enktel.app.ui.theme.EnktelType.label.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                ),
-                maxLines = 1,
-                modifier = Modifier.padding(PaddingValues(top = 9.dp, bottom = 9.dp, end = 8.dp)),
-            )
         }
     }
 }
@@ -365,36 +292,24 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
         // than the size left over beside a sidebar.
         else -> 150.dp
     }
-    var showCategories by remember { mutableStateOf(false) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     val gridEntry = remember { FocusRequester() }
 
     VodBrowseShell {
         val contentReady = !loading && movies.isNotEmpty()
-        if (narrow) {
-            Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
-                CategoryChipRow(
-                    "Movies",
-                    categories.map { it.categoryId to it.name },
-                    cat,
-                    isLocked = gate.isLocked,
-                    onLocked = gate.prompt,
-                ) { cat = it }
-                MoviesGrid(
-                    movies = movies, loading = loading, categories = categories, cat = cat, nav = nav,
-                    cellSize = cellSize, sort = sort, genres = genres,
-                    genreFilter = genreFilter, onGenre = { genreFilter = it },
-                    decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
-                    onSort = { scope.launch { graph.settings.setVodSort(it) } },
-                    query = query, onQuery = { query = it },
-                    refreshing = vodRefreshing, onRefresh = onVodRefresh,
-                    gridEntry = gridEntry,
-                )
-            }
-        } else Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
-            CategoryBar(
-                "Movies",
-                current = categories.firstOrNull { it.categoryId == cat }?.name ?: "All",
-                onOpen = { showCategories = true },
+        Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
+            VodHeader(
+                title = tv.enktel.app.i18n.LocalStrings.current.navLabel("movies") ?: "Movies",
+                route = "movies",
+                count = arranged?.size,
+                nav = nav,
+                categories = categories,
+                cat = cat,
+                isLocked = gate.isLocked,
+                onLocked = gate.prompt,
+                onCat = { cat = it },
+                searchOpen = searchOpen || query.isNotEmpty(),
+                onToggleSearch = { if (searchOpen && query.isNotEmpty()) query = ""; searchOpen = !searchOpen },
             )
             MoviesGrid(
                 movies = movies, loading = loading, categories = categories, cat = cat, nav = nav,
@@ -403,21 +318,11 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
                 decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
                 onSort = { scope.launch { graph.settings.setVodSort(it) } },
                 query = query, onQuery = { query = it },
+                searchOpen = searchOpen || query.isNotEmpty(),
                 refreshing = vodRefreshing, onRefresh = onVodRefresh,
                 gridEntry = gridEntry,
             )
         }
-    }
-    if (showCategories) {
-        CategoryPickerDialog(
-            title = "Movies",
-            categories = categories.map { it.categoryId to it.name },
-            selected = cat,
-            isLocked = gate.isLocked,
-            onLocked = gate.prompt,
-            onPick = { cat = it },
-            onDismiss = { showCategories = false },
-        )
     }
     gate.Dialog()
 }
@@ -439,6 +344,7 @@ private fun MoviesGrid(
     onSort: (String) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
+    searchOpen: Boolean = false,
     refreshing: Boolean = false,
     onRefresh: () -> Unit = {},
     gridEntry: FocusRequester,
@@ -446,7 +352,7 @@ private fun MoviesGrid(
     Column(Modifier.fillMaxSize()) {
         FilterBar(
             sort = sort,
-            sortOptions = listOf("name" to "A–Z", "rating" to "Top rated", "added" to "Recently added", "year" to "Newest"),
+            sortOptions = listOf("name" to "A–Z", "rating" to "Rating", "added" to "Latest", "year" to "Year"),
             onSort = onSort,
             genres = genres,
             genreFilter = genreFilter,
@@ -455,12 +361,12 @@ private fun MoviesGrid(
             onDecade = onDecade,
             query = query,
             onQuery = onQuery,
-            resultCount = movies.size,
+            searchOpen = searchOpen,
         )
         if (loading) {
             ShelfSkeleton(cellSize)
         } else if (movies.isEmpty()) {
-            CenterMessage("No movies in this category.", icon = androidx.compose.material.icons.Icons.Rounded.Movie)
+            CenterMessage(if (query.isNotEmpty() || genreFilter != null || decadeFilter != null) "No movies match these filters." else "No movies in this category yet.", icon = androidx.compose.material.icons.Icons.Rounded.Movie)
         } else {
             // Hoisted out of the grid's content so the restored position can
             // count it: the hero occupies the grid's first slot, so every
@@ -487,9 +393,9 @@ private fun MoviesGrid(
                 // v1.25.0/v1.26.0 — denser adaptive grid: 104-118 dp cells.
                 columns = GridCells.Adaptive(cellSize),
                 state = pos.state,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = if (tv.enktel.app.BuildConfig.FLAVOR == "tv") 40.dp else 18.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier.fillMaxSize().focusRequester(gridEntry).tvGridFocus(pos.focusEntry),
             ) {
                     if (hero != null) {
@@ -500,7 +406,7 @@ private fun MoviesGrid(
                                 rating = hero.rating,
                                 year = hero.year,
                                 genre = hero.genre,
-                                subtitle = if (cat != null) categories.firstOrNull { it.categoryId == cat }?.name ?: "Featured" else "Top pick",
+                                subtitle = if (cat != null) categories.firstOrNull { it.categoryId == cat }?.name ?: "Featured" else "Top pick in this library",
                                 onOpen = { nav.navigate("movie/${hero.key}") },
                             )
                         }
@@ -509,7 +415,10 @@ private fun MoviesGrid(
                     PosterCard(
                         title = m.name,
                         imageUrl = m.poster,
-                        subtitle = if (m.rating > 0) "★ ${"%.1f".format(m.rating)}" else if (m.year > 0) "${m.year}" else "",
+                        subtitle = buildString {
+                            if (m.year > 0) append(m.year)
+                            if (m.rating > 0) { if (isNotEmpty()) append(" · "); append("★ ${"%.1f".format(m.rating)}") }
+                        },
                         onClick = { nav.navigate("movie/${m.key}") },
                         // Where a remote re-enters the grid. See BrowsePosition.
                         modifier = pos.anchor(index + heroSlots),
@@ -540,6 +449,7 @@ private fun SeriesGrid(
     onSort: (String) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
+    searchOpen: Boolean = false,
     refreshing: Boolean = false,
     onRefresh: () -> Unit = {},
     gridEntry: FocusRequester,
@@ -547,7 +457,7 @@ private fun SeriesGrid(
     Column(Modifier.fillMaxSize()) {
         FilterBar(
             sort = sort,
-            sortOptions = listOf("name" to "A–Z", "rating" to "Top rated", "year" to "Newest"),
+            sortOptions = listOf("name" to "A–Z", "rating" to "Rating", "year" to "Year"),
             onSort = onSort,
             genres = genres,
             genreFilter = genreFilter,
@@ -556,12 +466,12 @@ private fun SeriesGrid(
             onDecade = onDecade,
             query = query,
             onQuery = onQuery,
-            resultCount = series.size,
+            searchOpen = searchOpen,
         )
         if (loading) {
             ShelfSkeleton(cellSize)
         } else if (series.isEmpty()) {
-            CenterMessage("No series match these filters.", icon = androidx.compose.material.icons.Icons.Rounded.Theaters)
+            CenterMessage(if (query.isNotEmpty() || genreFilter != null || decadeFilter != null) "No series match these filters." else "No series in this category yet.", icon = androidx.compose.material.icons.Icons.Rounded.Theaters)
         } else {
             // Hoisted for the same reason as the film grid: the hero takes the
             // grid's first slot, so the posters are offset by one.
@@ -583,9 +493,9 @@ private fun SeriesGrid(
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(cellSize),
                 state = pos.state,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = if (tv.enktel.app.BuildConfig.FLAVOR == "tv") 40.dp else 18.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier.fillMaxSize().focusRequester(gridEntry).tvGridFocus(pos.focusEntry),
             ) {
                 if (hero != null) {
@@ -596,7 +506,7 @@ private fun SeriesGrid(
                             rating = hero.rating,
                             year = hero.year,
                             genre = hero.genre,
-                            subtitle = if (cat != null) categories.firstOrNull { it.categoryId == cat }?.name ?: "Featured" else "Top pick",
+                            subtitle = if (cat != null) categories.firstOrNull { it.categoryId == cat }?.name ?: "Featured" else "Top pick in this library",
                             onOpen = { nav.navigate("seriesDetails/${hero.key}") },
                         )
                     }
@@ -677,36 +587,24 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
         // than the size left over beside a sidebar.
         else -> 150.dp
     }
-    var showCategories by remember { mutableStateOf(false) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     val gridEntry = remember { FocusRequester() }
 
     VodBrowseShell {
         val contentReady = !loading && series.isNotEmpty()
-        if (narrow) {
-            Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
-                CategoryChipRow(
-                    "Series",
-                    categories.map { it.categoryId to it.name },
-                    cat,
-                    isLocked = gate.isLocked,
-                    onLocked = gate.prompt,
-                ) { cat = it }
-                SeriesGrid(
-                    series = series, loading = loading, categories = categories, cat = cat, nav = nav,
-                    cellSize = cellSize, sort = sort, genres = genres,
-                    genreFilter = genreFilter, onGenre = { genreFilter = it },
-                    decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
-                    onSort = { scope.launch { graph.settings.setVodSort(it) } },
-                    query = query, onQuery = { query = it },
-                    refreshing = vodRefreshing, onRefresh = onVodRefresh,
-                    gridEntry = gridEntry,
-                )
-            }
-        } else Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
-            CategoryBar(
-                "Series",
-                current = categories.firstOrNull { it.categoryId == cat }?.name ?: "All",
-                onOpen = { showCategories = true },
+        Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
+            VodHeader(
+                title = tv.enktel.app.i18n.LocalStrings.current.navLabel("series") ?: "Series",
+                route = "series",
+                count = arranged?.size,
+                nav = nav,
+                categories = categories,
+                cat = cat,
+                isLocked = gate.isLocked,
+                onLocked = gate.prompt,
+                onCat = { cat = it },
+                searchOpen = searchOpen || query.isNotEmpty(),
+                onToggleSearch = { if (searchOpen && query.isNotEmpty()) query = ""; searchOpen = !searchOpen },
             )
             SeriesGrid(
                 series = series, loading = loading, categories = categories, cat = cat, nav = nav,
@@ -715,26 +613,26 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
                 decadeFilter = decadeFilter, onDecade = { decadeFilter = it },
                 onSort = { scope.launch { graph.settings.setVodSort(it) } },
                 query = query, onQuery = { query = it },
+                searchOpen = searchOpen || query.isNotEmpty(),
                 refreshing = vodRefreshing, onRefresh = onVodRefresh,
                 gridEntry = gridEntry,
             )
         }
     }
-    if (showCategories) {
-        CategoryPickerDialog(
-            title = "Series",
-            categories = categories.map { it.categoryId to it.name },
-            selected = cat,
-            isLocked = gate.isLocked,
-            onLocked = gate.prompt,
-            onPick = { cat = it },
-            onDismiss = { showCategories = false },
-        )
-    }
     gate.Dialog()
 }
 
-/** Shared sort + genre + decade filter chips for the VOD browsers. */
+/**
+ * Sort, and the genre and year filters, for the film and series grids.
+ *
+ * One row: the sort modes on the left and a Filters button on the right that
+ * opens the genre and year chips underneath. Before EnkTel 2 this was up to
+ * five stacked rows (search, sort, genre label, genres, year label, years)
+ * above the first poster. Search now sits behind the round button in the
+ * header and only takes a row while it is open; a filter that is switched
+ * on shows on the button, so the grid is never quietly narrowed with nothing
+ * on screen saying so.
+ */
 @Composable
 private fun FilterBar(
     sort: String,
@@ -747,151 +645,97 @@ private fun FilterBar(
     onDecade: (Int?) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
-    resultCount: Int,
+    searchOpen: Boolean,
 ) {
-    // Five control rows, or one.
-    //
-    // Search, sort, genre and year stacked above the grid come to about
-    // 335 dp. On a television that is a strip across the top of a 960 dp
-    // page; on a 411 dp phone it is the top third of the screen, and the
-    // first poster used to start below the fold. Browsing a film library is
-    // looking at posters — the filters are what you reach for occasionally,
-    // and occasionally is what a disclosure is for.
-    //
-    // Kept open on anything with the room, because there a permanently
-    // visible filter row costs nothing and saves a press.
-    val shape = tv.enktel.app.ui.components.rememberScreenShape()
-    val compact = shape.narrow || shape.short
-    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    // Shown on the collapsed button, so a filter left on is never invisible.
-    // A grid quietly excluding half the library with nothing on screen
-    // saying so is the failure this guards against.
-    val activeFilters = listOfNotNull(
-        genreFilter, decadeFilter?.toString(), query.takeIf { it.isNotBlank() },
-    ).size
+    val tvLayout = tv.enktel.app.BuildConfig.FLAVOR == "tv"
+    val gutter = if (tvLayout) tv.enktel.app.ui.ds.EnkGutterTv else tv.enktel.app.ui.ds.EnkGutterPhone
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val activeFilters = listOfNotNull(genreFilter, decadeFilter?.toString()).size
 
-    Column(Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp)) {
-        if (compact) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        if (searchOpen) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(bottom = if (expanded) 10.dp else 4.dp),
+                verticalAlignment = Alignment.Bottom,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = gutter).padding(bottom = 10.dp),
             ) {
-                FocusButton(
-                    if (activeFilters > 0) "Filters · $activeFilters" else "Filters",
-                    icon = androidx.compose.material.icons.Icons.Rounded.Tune,
-                    accent = activeFilters > 0,
-                    onClick = { expanded = !expanded },
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    if (resultCount == 1) "1 title" else "$resultCount titles",
-                    color = tv.enktel.app.ui.theme.EnktelTextDim,
-                    style = tv.enktel.app.ui.theme.EnktelType.caption,
-                )
+                Box(Modifier.weight(1f)) {
+                    tv.enktel.app.ui.components.TvTextField(
+                        value = query,
+                        onValueChange = onQuery,
+                        label = "Title, actor or director",
+                        leadingIcon = androidx.compose.material.icons.Icons.Rounded.Search,
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    FocusButton("Clear", kind = tv.enktel.app.ui.components.ButtonKind.Ghost, onClick = { onQuery("") })
+                }
             }
         }
-        if (!compact || expanded) {
-        // v1.25.0 — inline title search. Filters the visible grid live
-        // without navigating away to the global search screen; useful for
-        // "I know it's in Movies, I just don't want to scroll to it".
-        // TV project uses androidx.tv.material3, not compose-material3, so
-        // we drive the field with the app's existing TvTextField helper
-        // (BasicTextField wrapped with DPAD-friendly focus handling).
         Row(
-            verticalAlignment = Alignment.Bottom,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
         ) {
-            Box(Modifier.weight(1f)) {
-                tv.enktel.app.ui.components.TvTextField(
-                    value = query,
-                    onValueChange = onQuery,
-                    label = "Search titles, cast, or director",
-                    leadingIcon = androidx.compose.material.icons.Icons.Rounded.Search,
-                )
-            }
-            if (query.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                FocusButton("Clear", kind = tv.enktel.app.ui.components.ButtonKind.Ghost, onClick = { onQuery("") })
-            }
-        }
-        // Sort is a *mode*, not a filter — exactly one applies and it reorders
-        // the same set — so it gets a segmented control rather than another row
-        // of chips indistinguishable from the genre and decade rows below it.
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            // Sort is a mode, not a filter: exactly one applies and it reorders
+            // the same set, so it is a segmented control and not more chips.
             tv.enktel.app.ui.components.SegmentedControl(
-                segments = sortOptions.map { (id, label) ->
-                    tv.enktel.app.ui.components.Segment(id, label)
-                },
+                segments = sortOptions.map { (id, label) -> tv.enktel.app.ui.components.Segment(id, label) },
                 selectedId = sort,
                 onSelect = onSort,
-                // weight(fill = false): take up to the row's width when the
-                // four sort modes need it, no more. The track became
-                // horizontally scrollable so a phone could reach the last
-                // segment, and a scrolling Row fills whatever width it is
-                // offered — which pushed the title count off the right edge
-                // of this row entirely.
                 modifier = Modifier.weight(1f, fill = false),
             )
-            Spacer(Modifier.width(12.dp))
-            // The count next to the grid is what makes a filter that returns
-            // nothing legible: "0 titles" is a fact, an empty grid is a
-            // mystery. Same reasoning as the category chips in Live TV.
-            //
-            // Not here when the bar is collapsible — the row above owns it
-            // then, and shows it whether the filters are open or shut.
-            if (!compact) {
-                Text(
-                    if (resultCount == 1) "1 title" else "$resultCount titles",
-                    color = tv.enktel.app.ui.theme.EnktelTextDim,
-                    style = tv.enktel.app.ui.theme.EnktelType.caption,
-                )
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        if (genres.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            tv.enktel.app.ui.components.ChipRowLabel(
-                "Genre",
-                modifier = Modifier.padding(bottom = 6.dp),
+            Spacer(Modifier.width(10.dp))
+            FocusButton(
+                if (activeFilters > 0) "Filters · $activeFilters" else "Filters",
+                icon = androidx.compose.material.icons.Icons.Rounded.Tune,
+                accent = activeFilters > 0 || expanded,
+                onClick = { expanded = !expanded },
             )
-            androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.tvRailFocus(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        }
+        if (expanded) {
+            if (genres.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                androidx.compose.foundation.lazy.LazyRow(
+                    modifier = Modifier.tvRailFocus(),
+                    contentPadding = PaddingValues(horizontal = gutter),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        tv.enktel.app.ui.components.GlassChip(
+                            "Every genre", selected = genreFilter == null,
+                            onClick = { onGenre(null) },
+                        )
+                    }
+                    items(genres) { g ->
+                        tv.enktel.app.ui.components.GlassChip(
+                            g, selected = genreFilter == g,
+                            onClick = { onGenre(if (genreFilter == g) null else g) },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.foundation.lazy.LazyRow(
+                modifier = Modifier.tvRailFocus(),
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 item {
                     tv.enktel.app.ui.components.GlassChip(
-                        "All", selected = genreFilter == null,
-                        onClick = { onGenre(null) },
+                        "Any year", selected = decadeFilter == null,
+                        onClick = { onDecade(null) },
                     )
                 }
-                items(genres) { g ->
+                // Chips and their captions both come from VodFilters, which is
+                // also what evaluates them.
+                items(tv.enktel.app.data.repo.VodFilters.YEAR_CHIPS) { d ->
                     tv.enktel.app.ui.components.GlassChip(
-                        g, selected = genreFilter == g,
-                        onClick = { onGenre(if (genreFilter == g) null else g) },
+                        tv.enktel.app.data.repo.VodFilters.label(d),
+                        selected = decadeFilter == d,
+                        onClick = { onDecade(if (decadeFilter == d) null else d) },
                     )
                 }
             }
-        }
-        Spacer(Modifier.height(10.dp))
-        tv.enktel.app.ui.components.ChipRowLabel(
-            "Year",
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
-        androidx.compose.foundation.lazy.LazyRow(modifier = Modifier.tvRailFocus(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                tv.enktel.app.ui.components.GlassChip(
-                    "Any", selected = decadeFilter == null,
-                    onClick = { onDecade(null) },
-                )
-            }
-            // Chips and their captions both come from VodFilters, which is also
-            // what evaluates them — the old code drew "2026+" here and matched a
-            // ten-year window there, and nothing connected the two.
-            items(tv.enktel.app.data.repo.VodFilters.YEAR_CHIPS) { d ->
-                tv.enktel.app.ui.components.GlassChip(
-                    tv.enktel.app.data.repo.VodFilters.label(d),
-                    selected = decadeFilter == d,
-                    onClick = { onDecade(if (decadeFilter == d) null else d) },
-                )
-            }
-        }
         }
     }
 }
@@ -909,9 +753,9 @@ private fun FilterBar(
 private fun ShelfSkeleton(cellSize: androidx.compose.ui.unit.Dp) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(cellSize),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = if (tv.enktel.app.BuildConfig.FLAVOR == "tv") 40.dp else 18.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
         userScrollEnabled = false,
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -919,8 +763,8 @@ private fun ShelfSkeleton(cellSize: androidx.compose.ui.unit.Dp) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .aspectRatio(150f / 210f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(EnktelSurfaceHigh),
             )
         }
@@ -941,8 +785,8 @@ private fun CategoryHero(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(200.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .height(if (tv.enktel.app.BuildConfig.FLAVOR == "tv") 260.dp else 220.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(EnktelSurfaceHigh)
             .tapClick(onOpen),
     ) {
@@ -964,9 +808,9 @@ private fun CategoryHero(
             Modifier.align(Alignment.CenterStart).padding(24.dp).fillMaxWidth(0.62f).widthIn(max = 500.dp),
         ) {
             Text(
-                subtitle.uppercase(),
-                color = EnktelBlue,
-                style = tv.enktel.app.ui.theme.EnktelType.overline,
+                subtitle,
+                color = Color.White.copy(alpha = 0.78f),
+                style = tv.enktel.app.ui.theme.EnktelType.label,
             )
             Spacer(Modifier.height(6.dp))
             Text(
@@ -984,7 +828,7 @@ private fun CategoryHero(
             }
             Spacer(Modifier.height(14.dp))
             FocusButton(
-                "View",
+                "More info",
                 icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow,
                 kind = tv.enktel.app.ui.components.ButtonKind.Primary,
                 onClick = onOpen,

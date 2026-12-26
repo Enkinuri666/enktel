@@ -126,63 +126,61 @@ fun AccountsPanel(graph: AppGraph, profile: Profile?, nav: NavHostController) {
         else -> tv.enktel.app.ui.theme.EnktelWarn
     }
 
-    Column(Modifier.fillMaxWidth()) {
-        Text("Accounts", color = Color.White.copy(alpha = 0.85f), fontSize = 26.sp, fontFamily = tv.enktel.app.ui.theme.EnktelDisplayFamily)
-        Spacer(Modifier.height(14.dp))
-        AccountRow("Active Portal", "${p.name} (${if (p.kind == "xtream") "Xtream Codes API" else "M3U"})")
-        AccountRow("Username", p.username.ifBlank { "—" })
-        AccountRow("Status", statusText, valueColor = statusColor)
-        AccountRow(
-            "Subscription Expiry",
-            if (expires > 0) TimeFormat.format("dd/MM/yyyy", expires) else "Unlimited / not reported",
+    // EnkTel 2: the expiry date and the connection count are on the account
+    // card just above this, so they are not repeated here. This group holds
+    // what the card does not: the server, the login, whether the panel is
+    // answering right now, and what you can do with the line.
+    tv.enktel.app.ui.ds.SettingsGroup("Your line") {
+        tv.enktel.app.ui.ds.SettingsInfoRow(
+            "Server",
+            "${p.name} · ${if (p.kind == "xtream") "Xtream Codes" else "M3U"}",
         )
-        AccountRow(
-            "Multi-Device Status",
-            when {
-                p.kind != "xtream" -> "Not reported by M3U"
-                max > 0 && active >= 0 -> "$active/$max Used"
-                max > 0 -> "–/$max"
-                else -> "—"
+        tv.enktel.app.ui.ds.SettingsDivider()
+        tv.enktel.app.ui.ds.SettingsInfoRow("Username", p.username.ifBlank { "—" })
+        tv.enktel.app.ui.ds.SettingsDivider()
+        tv.enktel.app.ui.ds.SettingsInfoRow("Status", statusText, valueColor = statusColor)
+        tv.enktel.app.ui.ds.SettingsDivider()
+        tv.enktel.app.ui.ds.SettingsRow(
+            title = "Check again",
+            subtitle = "Ask the panel whether the line is active",
+            chevron = false,
+            onClick = { checkTick++; toaster.info("Checking ${p.name}…") },
+        )
+        tv.enktel.app.ui.ds.SettingsDivider()
+        tv.enktel.app.ui.ds.SettingsRow(
+            title = if (busy) "Refreshing…" else "Refresh everything",
+            subtitle = "Channels, films, series and the guide",
+            chevron = false,
+            onClick = {
+                if (busy) return@SettingsRow
+                busy = true
+                scope.launch {
+                    runCatching { graph.content.refreshAll(p) }.fold(
+                        onSuccess = { toaster.success("Playlist refreshed") },
+                        onFailure = { toaster.error("Refresh failed: ${it.message ?: "unknown error"}") },
+                    )
+                    busy = false
+                }
             },
         )
-        Spacer(Modifier.height(18.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            FocusButton(
-                if (busy) "Refreshing…" else "Refresh Playlist",
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    if (busy) return@FocusButton
-                    busy = true
-                    scope.launch {
-                        runCatching { graph.content.refreshAll(p) }.fold(
-                            onSuccess = { toaster.success("Playlist refreshed") },
-                            onFailure = { toaster.error("Refresh failed: ${it.message ?: "unknown error"}") },
-                        )
-                        busy = false
-                    }
-                },
-            )
-            // Mobile only, and only when there is something to send: a
-            // television has no camera, and a phone that is not signed in has
-            // nothing to hand over.
-            if (tv.enktel.app.BuildConfig.FLAVOR == "mobile") {
-                FocusButton(
-                    "Sign In a Television",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { pushingToTv = true },
-                )
-            }
-            FocusButton(
-                "Check Connection",
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { checkTick++; toaster.info("Checking ${p.name}…") },
-            )
-            FocusButton(
-                "Log Out",
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { confirmLogout = true },
+        // Mobile only, and only when there is something to send: a television
+        // has no camera, and a phone that is not signed in has nothing to hand over.
+        if (tv.enktel.app.BuildConfig.FLAVOR == "mobile") {
+            tv.enktel.app.ui.ds.SettingsDivider()
+            tv.enktel.app.ui.ds.SettingsRow(
+                title = "Sign in a television",
+                subtitle = "Scan the code on the TV's sign-in screen",
+                onClick = { pushingToTv = true },
             )
         }
+        tv.enktel.app.ui.ds.SettingsDivider()
+        tv.enktel.app.ui.ds.SettingsRow(
+            title = "Log out",
+            subtitle = "Removes this line from this device",
+            danger = true,
+            chevron = false,
+            onClick = { confirmLogout = true },
+        )
     }
 
     if (confirmLogout) {

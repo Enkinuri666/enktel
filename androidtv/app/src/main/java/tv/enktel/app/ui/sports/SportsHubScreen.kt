@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Scoreboard
@@ -194,6 +195,12 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
         Unit
     }
     var teamFilterOn by rememberSaveable { mutableStateOf(false) }
+    // EnkTel 2: the hub is three views instead of one long page. "now" is
+    // what is on and what is next, "scores" the live scoreboards and the
+    // published schedule, "replays" what has finished. The old page stacked
+    // all eleven sections, so the match you wanted was often four screens
+    // down, under a multi-view promo and two rails of feed data.
+    var view by rememberSaveable { mutableStateOf("now") }
     var loadError by remember { mutableStateOf<String?>(null) }
     val scoresEnabled by graph.settings.scoresEnabled.collectAsStateWithLifecycle(initialValue = false)
     val matchCenterEnabled by graph.settings.matchCenterEnabled.collectAsStateWithLifecycle(initialValue = true)
@@ -493,83 +500,72 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
-            GlassCard(padHoriz = padHoriz) {
-                // Actions beside the title on a television, under it on a
-                // phone.
-                //
-                // One Row held the title, three badges and up to three
-                // buttons. On a 411dp handset the buttons alone want ~230dp,
-                // which left the title column too narrow for "Sports Hub" and
-                // its counts: the badge row clipped mid-word, and on the
-                // narrowest devices the refresh control was pushed off the
-                // edge entirely — the one button you press when the hub looks
-                // wrong.
-                val actions: @Composable () -> Unit = {
-                    // Smart Channel Finder: the "it kicks off in two minutes
-                    // and I can't find the channel" escape hatch.
-                    FocusIconButton(
-                        Icons.Rounded.TravelExplore, "Find the channel showing a match",
-                        label = "On now", accent = true,
-                        onClick = { nav.navigate("sportsFinder") },
-                    )
-                    if (followed.isNotEmpty()) {
-                        FocusIconButton(
-                            Icons.Rounded.Star,
-                            if (teamFilterOn) "Show every match" else "Show only my teams",
-                            label = if (teamFilterOn) "My teams · ${followed.size}" else null,
-                            accent = teamFilterOn,
-                            onClick = { teamFilterOn = !teamFilterOn },
+            Column(Modifier.fillMaxWidth().padding(horizontal = padHoriz)) {
+                tv.enktel.app.ui.ds.EnkTopBar(
+                    title = tv.enktel.app.i18n.LocalStrings.current.navLabel("sports") ?: "Sports",
+                    subtitle = buildString {
+                        append("${live.size} live")
+                        append(" · ${upcoming.size} coming up")
+                        if (finished.isNotEmpty()) append(" · ${finished.size} to replay")
+                    },
+                    actions = {
+                        // Smart Channel Finder: the "it kicks off in two
+                        // minutes and I can't find the channel" escape hatch.
+                        tv.enktel.app.ui.ds.EnkIconButton(
+                            Icons.Rounded.TravelExplore,
+                            contentDescription = "Find the channel showing a match",
+                            onClick = { nav.navigate("sportsFinder") },
                         )
-                    }
-                    // Refresh the sources, not just the query.
-                    //
-                    // This used to only bump refreshTick, which re-ran a scan
-                    // over the local EPG — data that had not changed, so the
-                    // fixtures list came back identical and the button read as
-                    // dead. The guide is the thing that goes stale, so pull it
-                    // first and then rescan; the score and schedule feeds are
-                    // already live calls and re-run off the same tick.
-                    FocusIconButton(
-                        Icons.Rounded.Refresh,
-                        if (refreshing) "Refreshing the guide" else "Refresh the guide",
-                        onClick = {
-                            if (refreshing) return@FocusIconButton
-                            scope.launch {
-                                refreshing = true
-                                try { graph.epg.refresh(p) } catch (_: Throwable) { /* rescan anyway */ }
-                                refreshing = false
-                                refreshTick++
-                            }
-                        },
+                        // Multi-view: up to four matched matches at once. It was
+                        // a section of its own halfway down the page.
+                        tv.enktel.app.ui.ds.EnkIconButton(
+                            Icons.Rounded.GridView,
+                            contentDescription = "Watch several matches at once",
+                            onClick = {
+                                val gridKeys = scoreRail.mapNotNull { sc ->
+                                    channelMatchIndex.firstMentioningAny(sc.home, sc.away)?.key
+                                }.distinct().take(4)
+                                val first = gridKeys.getOrElse(0) { live.firstOrNull()?.event?.channel?.key ?: allChannelsForMatch.firstOrNull()?.key.orEmpty() }
+                                val second = gridKeys.getOrElse(1) { live.getOrNull(1)?.event?.channel?.key.orEmpty() }
+                                val more = gridKeys.drop(2).joinToString(",")
+                                nav.navigate("multi?left=$first&right=$second&more=$more&quad=1")
+                            },
+                        )
+                        // Refresh the sources, not just the query: the guide is
+                        // what goes stale, so pull it first and then rescan.
+                        tv.enktel.app.ui.ds.EnkIconButton(
+                            Icons.Rounded.Refresh,
+                            contentDescription = if (refreshing) "Refreshing the guide" else "Refresh the guide",
+                            onClick = {
+                                if (!refreshing) {
+                                    scope.launch {
+                                        refreshing = true
+                                        try { graph.epg.refresh(p) } catch (_: Throwable) { /* rescan anyway */ }
+                                        refreshing = false
+                                        refreshTick++
+                                    }
+                                }
+                            },
+                        )
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.tvRailFocus()) {
+                    tv.enktel.app.ui.components.SegmentedControl(
+                        segments = listOf(
+                            tv.enktel.app.ui.components.Segment("now", if (live.isNotEmpty()) "Live · ${live.size}" else "On next"),
+                            tv.enktel.app.ui.components.Segment("scores", "Scores"),
+                            tv.enktel.app.ui.components.Segment("replays", "Replays"),
+                        ),
+                        selectedId = view,
+                        onSelect = { view = it },
                     )
-                }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Sports Hub", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            Row(
-                                Modifier.padding(top = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Badge("${live.size} LIVE", EnktelLive)
-                                Badge("${upcoming.size} UPCOMING", EnktelBlue)
-                                Badge("${finished.size} REPLAYS", EnktelOk)
-                            }
-                        }
-                        if (!isMobile) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { actions() }
-                        }
-                    }
-                    if (isMobile) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
-                    }
                 }
             }
         }
         // The spotlight hero — the one match the hub leads with.
         val heroFx = heroLive ?: heroUpcoming
-        if (heroFx != null) {
+        if (heroFx != null && view == "now") {
             item(key = "spotlight") {
                 val hev = heroFx.event
                 val heroSides = remember(hev.title) { FixtureTeams.parse(hev.title) }
@@ -606,7 +602,7 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
         // letting a truncated list read as "your match isn't on". Picking a
         // sport narrows the scan instead of truncating it, so that's the
         // actionable advice.
-        if (scanCoverage.truncated && loadError == null) {
+        if (scanCoverage.truncated && loadError == null && view == "now") {
             item {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = padHoriz, vertical = 2.dp),
@@ -626,22 +622,24 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
                 }
             }
         }
-        if (allSports.isNotEmpty()) {
-            item {
-                tv.enktel.app.ui.components.ChipRowLabel(
-                    "Sport",
-                    modifier = Modifier.padding(start = padHoriz, bottom = 4.dp),
-                )
-            }
+        if (allSports.isNotEmpty() || followed.isNotEmpty()) {
             item {
                 LazyRow(
                     modifier = Modifier.tvRailFocus(),
                     contentPadding = PaddingValues(horizontal = padHoriz),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (followed.isNotEmpty()) {
+                        item {
+                            tv.enktel.app.ui.components.GlassChip(
+                                "★ My teams · ${followed.size}", selected = teamFilterOn,
+                                onClick = { teamFilterOn = !teamFilterOn },
+                            )
+                        }
+                    }
                     item {
                         tv.enktel.app.ui.components.GlassChip(
-                            "All", selected = sportFilter == null,
+                            "Every sport", selected = sportFilter == null,
                             accent = EnktelBlue,
                             onClick = { sportFilter = null },
                         )
@@ -664,10 +662,10 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
         // set, no way to cancel one, and a second press meant a second alert.
         // This rail is also the only part of the hub that survives a playlist
         // with no guide data, because it comes out of the database.
-        if (reminders.isNotEmpty()) {
+        if (reminders.isNotEmpty() && view == "now") {
             item {
                 SectionHeader(
-                    Icons.Rounded.NotificationsActive, "REMINDERS", EnktelPurple, padHoriz,
+                    Icons.Rounded.NotificationsActive, "Reminders", EnktelPurple, padHoriz,
                     count = reminders.size,
                     subtitle = "${MatchReminderScheduler.LEAD_MIN} min before kick-off",
                 )
@@ -715,7 +713,7 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
             }
             loading && events.isEmpty() -> item {
                 Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-                    Text("Scanning EPG for sports events…", color = EnktelTextDim, fontSize = 14.sp)
+                    Text("Looking through the guide for matches…", color = EnktelTextDim, fontSize = 14.sp)
                 }
             }
             // Following filter on, but none of the viewer's teams are on. There
@@ -740,15 +738,15 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
             live.isEmpty() && upcoming.isEmpty() && finished.isEmpty() -> item {
                 GlassCard(padHoriz = padHoriz) {
                     Column(Modifier.padding(20.dp)) {
-                        Text("No sports events found yet.", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("No matches in the guide yet.", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "If you just added the playlist, wait for the EPG download to finish, or refresh it manually.",
+                            "If you just added the playlist, wait for the guide to finish downloading, or refresh it.",
                             color = EnktelTextDim, fontSize = 12.sp,
                         )
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FocusButton("Refresh EPG", accent = true, onClick = {
+                            FocusButton("Refresh the guide", accent = true, onClick = {
                                 scope.launch {
                                     try { graph.epg.refresh(p) } catch (_: Throwable) {}
                                     refreshTick++
@@ -763,7 +761,7 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
         // Live-scores ticker: shows every match currently in progress across all channels,
         // even ones our EPG scan missed. Tap → jump straight to whichever channel is
         // carrying that match if we recognise the team names in a live channel title.
-        if (scoresEnabled && liveScores.isEmpty() && scoresStatus.isNotBlank()) {
+        if (view == "scores" && scoresEnabled && liveScores.isEmpty() && scoresStatus.isNotBlank()) {
             item {
                 Text(
                     scoresStatus,
@@ -773,10 +771,22 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
                 )
             }
         }
-        if (scoresEnabled && scoreRail.isNotEmpty()) {
+        if (view == "scores" && !scoresEnabled) {
+            item {
+                tv.enktel.app.ui.ds.EnkEmptyState(
+                    title = "Live scores are off",
+                    message = "Turn them on in Settings, under Sports & voice, to see scoreboards for every match in progress.",
+                    icon = Icons.Rounded.Scoreboard,
+                    action = {
+                        FocusButton("Open settings", accent = true, onClick = { nav.navigate("settings") { launchSingleTop = true } })
+                    },
+                )
+            }
+        }
+        if (view == "scores" && scoresEnabled && scoreRail.isNotEmpty()) {
             item {
                 SectionHeader(
-                    Icons.Rounded.Scoreboard, "Live Matches & Scoreboards", EnktelOk, padHoriz,
+                    Icons.Rounded.Scoreboard, "Live scores", EnktelOk, padHoriz,
                     count = scoreRail.size, subtitle = "Updating live",
                 )
             }
@@ -827,46 +837,14 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
                 } }
             }
         }
-        // v1.89 Multi-View Live Grid: the channels matched to live matches,
-        // four at once. Falls back to the lineup when fewer are matched.
-        item(key = "multiGrid") {
-            val gridKeys = remember(scoreRail, channelMatchIndex) {
-                scoreRail.mapNotNull { sc ->
-                    channelMatchIndex.firstMentioningAny(sc.home, sc.away)?.key
-                }.distinct().take(4)
-            }
-            Column(Modifier.padding(horizontal = padHoriz, vertical = 8.dp)) {
-                tv.enktel.app.ui.components.FrostSectionTitle("Multi-View Live Grid (2x2)")
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    MultiGridTile(
-                        label = if (gridKeys.isNotEmpty()) "${gridKeys.size} matched match" + (if (gridKeys.size == 1) "" else "es") else "Open 2x2 grid",
-                        onClick = {
-                            val first = gridKeys.getOrElse(0) { allChannelsForMatch.firstOrNull()?.key.orEmpty() }
-                            val second = gridKeys.getOrElse(1) { "" }
-                            val more = gridKeys.drop(2).joinToString(",")
-                            nav.navigate("multi?left=$first&right=$second&more=$more&quad=1")
-                        },
-                    )
-                    MultiGridTile(
-                        label = "Side by side (2)",
-                        quad = false,
-                        onClick = {
-                            val first = gridKeys.getOrElse(0) { allChannelsForMatch.firstOrNull()?.key.orEmpty() }
-                            nav.navigate("multi?left=$first&right=${gridKeys.getOrElse(1) { "" }}")
-                        },
-                    )
-                }
-            }
-        }
         // Official broadcast guide — the published schedule for today, straight
         // from TheSportsDB rather than the user's EPG. It answers "what's on and
         // where do I tune in" even for fixtures the playlist doesn't carry, and
         // each row opens the Match Centre where the broadcaster list lives.
-        if (matchCenterEnabled && todayRail.isNotEmpty()) {
+        if (view == "scores" && matchCenterEnabled && todayRail.isNotEmpty()) {
             item {
                 SectionHeader(
-                    Icons.Rounded.Podcasts, "ON TODAY", EnktelBlue, padHoriz,
+                    Icons.Rounded.Podcasts, "On today", EnktelBlue, padHoriz,
                     count = todayRail.size,
                     subtitle = "Published schedule",
                 )
@@ -916,8 +894,8 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
             }
         }
         // Published highlight packages for fixtures that have already finished.
-        if (matchCenterEnabled && highlightClips.isNotEmpty()) {
-            item { SectionHeader(Icons.Rounded.Movie, "HIGHLIGHTS", EnktelOk, padHoriz, subtitle = "Latest packages") }
+        if (view == "replays" && matchCenterEnabled && highlightClips.isNotEmpty()) {
+            item { SectionHeader(Icons.Rounded.Movie, "Highlights", EnktelOk, padHoriz, subtitle = "Latest packages") }
             item {
                 RailScale { LazyRow(
                     modifier = Modifier.tvRailFocus(),
@@ -933,8 +911,8 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
                 } }
             }
         }
-        if (live.isNotEmpty()) {
-            item { SectionHeader(Icons.Rounded.FiberManualRecord, "LIVE NOW", EnktelLive, padHoriz, count = live.size) }
+        if (live.isNotEmpty() && view == "now") {
+            item { SectionHeader(Icons.Rounded.FiberManualRecord, "Live now", EnktelLive, padHoriz, count = live.size) }
             items(live, key = { "L-${it.event.channel.key}-${it.event.program.id}" }) { fx ->
                 val ev = fx.event
                 val sides = remember(ev.title) { FixtureTeams.parse(ev.title) }
@@ -965,8 +943,8 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
                 )
             }
         }
-        if (upcoming.isNotEmpty()) {
-            item { SectionHeader(Icons.Rounded.CalendarMonth, "UPCOMING", EnktelBlue, padHoriz, count = upcoming.size) }
+        if (upcoming.isNotEmpty() && view == "now") {
+            item { SectionHeader(Icons.Rounded.CalendarMonth, "Coming up", EnktelBlue, padHoriz, count = upcoming.size) }
             items(upcoming, key = { "U-${it.event.channel.key}-${it.event.program.id}" }) { fx ->
                 val ev = fx.event
                 val sides = remember(ev.title) { FixtureTeams.parse(ev.title) }
@@ -997,10 +975,10 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
         val highlightWindow = 6 * 60 * 60_000L
         val highlights = finished.filter { now - it.event.endMs <= highlightWindow }
         val olderReplays = finished.filter { now - it.event.endMs > highlightWindow }
-        if (highlights.isNotEmpty()) {
+        if (highlights.isNotEmpty() && view == "replays") {
             item {
                 SectionHeader(
-                    Icons.Rounded.HistoryToggleOff, "CATCH-UP", EnktelOk, padHoriz,
+                    Icons.Rounded.HistoryToggleOff, "Just finished", EnktelOk, padHoriz,
                     count = highlights.size,
                     subtitle = "Finished in the last 6 hours",
                 )
@@ -1013,8 +991,17 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
                 )
             }
         }
-        if (olderReplays.isNotEmpty()) {
-            item { SectionHeader(Icons.Rounded.Replay, "REPLAYS", EnktelBlue, padHoriz, count = olderReplays.size) }
+        if (view == "replays" && finished.isEmpty() && !(matchCenterEnabled && highlightClips.isNotEmpty()) && !(loading && events.isEmpty())) {
+            item {
+                tv.enktel.app.ui.ds.EnkEmptyState(
+                    title = "Nothing to replay yet",
+                    message = "Matches that have finished on channels with a catch-up archive show up here.",
+                    icon = Icons.Rounded.Replay,
+                )
+            }
+        }
+        if (olderReplays.isNotEmpty() && view == "replays") {
+            item { SectionHeader(Icons.Rounded.Replay, "Earlier", EnktelBlue, padHoriz, count = olderReplays.size) }
             items(olderReplays, key = { "F-${it.event.channel.key}-${it.event.program.id}" }) { fx ->
                 FinishedEventCard(
                     fx.event, padHoriz = padHoriz,
@@ -1157,7 +1144,7 @@ internal fun SectionHeader(
     // sentence case at title size. The colour stays, on the bar and the icon,
     // because here it does carry meaning: red is what is on air.
     tv.enktel.app.ui.components.SectionHeader(
-        title = text.lowercase().replaceFirstChar { it.titlecase() },
+        title = text,
         count = count,
         note = subtitle.orEmpty(),
         accent = color,

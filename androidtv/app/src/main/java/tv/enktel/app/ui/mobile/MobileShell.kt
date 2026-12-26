@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,8 @@ data class MobileTab(
     val icon: ImageVector,
     val route: String,
     val special: String? = null,
+    /** The menu id, for the translated label. See [tv.enktel.app.i18n.Strings.navLabel]. */
+    val id: String = route,
 )
 
 /**
@@ -108,12 +111,18 @@ data class MobileTab(
  * than being buried in it.
  */
 val MOBILE_TABS = listOf(
-    MobileTab("Discover", Icons.Filled.Home, "home"),
-    MobileTab("Live TV", Icons.Filled.LiveTv, "channels"),
-    MobileTab("Movies", Icons.Filled.Movie, "movies"),
-    MobileTab("Series", Icons.Filled.Tv, "series"),
-    MobileTab("Sports Hub", Icons.Filled.SportsSoccer, "sports"),
-    MobileTab("More", Icons.Filled.Menu, "__more"),
+    // EnkTel 2: More is gone. Everything it held now lives inside the section
+    // it belongs to (the guide, what's on now and catch-up under Live; Platforms
+    // and Coming soon under Movies and Series; watchlist, lists, downloads and
+    // recordings under Library), and Search and Settings are buttons at the
+    // top of every main screen. So the sixth slot is Library: the viewer's own
+    // things, which is what people opened More to find.
+    MobileTab("Home", Icons.Filled.Home, "home", id = "home"),
+    MobileTab("Live", Icons.Filled.LiveTv, "channels", id = "live"),
+    MobileTab("Movies", Icons.Filled.Movie, "movies", id = "movies"),
+    MobileTab("Series", Icons.Filled.Tv, "series", id = "series"),
+    MobileTab("Sports", Icons.Filled.SportsSoccer, "sports", id = "sports"),
+    MobileTab("Library", Icons.Filled.VideoLibrary, "library", id = "library"),
 )
 
 /**
@@ -292,23 +301,23 @@ private fun SideNavRail(current: String, onTab: (MobileTab) -> Unit) {
                             .height(30.dp)
                             .width(if (selected) 48.dp else 30.dp)
                             .clip(RoundedCornerShape(percent = 50))
-                            .background(if (selected) EnktelBlue.copy(alpha = 0.18f) else Color.Transparent),
+                            .background(if (selected) tv.enktel.app.ui.theme.EnktelText.copy(alpha = 0.12f) else Color.Transparent),
                         contentAlignment = Alignment.Center,
                     ) {
                         androidx.compose.foundation.Image(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
                             colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
-                                if (selected) EnktelBlue else EnktelTextDim,
+                                if (selected) tv.enktel.app.ui.theme.EnktelText else EnktelTextDim,
                             ),
                             modifier = Modifier.height(21.dp),
                         )
                     }
                 }
                 Text(
-                    tab.label,
+                    tv.enktel.app.i18n.LocalStrings.current.navLabel(tab.id) ?: tab.label,
                     fontSize = 10.sp,
-                    color = if (selected || tab.special == "mic") EnktelBlue else EnktelTextDim,
+                    color = if (selected) tv.enktel.app.ui.theme.EnktelText else EnktelTextDim,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
                 )
@@ -328,22 +337,24 @@ private fun SideNavRail(current: String, onTab: (MobileTab) -> Unit) {
  */
 internal fun activeTabRoute(route: String): String = when {
     route == "home" -> "home"
-    route.startsWith("channels") || route.startsWith("live") -> "channels"
+    // Live owns the guide, what's on now and catch-up: they are tabs of the
+    // Live section now, not separate destinations.
+    route.startsWith("channels") || route.startsWith("live") || route.startsWith("guide") ||
+        route.startsWith("mediaHub") || route.startsWith("catchup") || route.startsWith("epgFinder") -> "channels"
     // Detail pages light their own tab. Reading a film's page is being in
     // Movies, and a bar that goes blank the moment you open something is a bar
     // that stops telling you where you are.
-    route.startsWith("movies") || route.startsWith("movie/") -> "movies"
+    route.startsWith("movies") || route.startsWith("movie/") || route.startsWith("discover") ||
+        route.startsWith("comingSoon") -> "movies"
     route.startsWith("series") || route.startsWith("seriesDetails") -> "series"
-    route.startsWith("sports") || route.startsWith("matchCenter") -> "sports"
-    MORE_ROUTES.any { route.startsWith(it) } -> "__more"
+    route.startsWith("sports") || route.startsWith("matchCenter") || route.startsWith("multi") -> "sports"
+    LIBRARY_ROUTES.any { route.startsWith(it) } -> "library"
     else -> ""
 }
 
-/** Everything reachable from the More sheet, including its detail sub-routes. */
-private val MORE_ROUTES = listOf(
-    "discover", "guide", "watchlist", "downloads", "recordings", "catchup", "settings",
-    "lists", "speedTest", "manageCategories", "systemMonitor", "search",
-    "comingSoon",
+/** The viewer's own things: Library and the pages it opens. */
+private val LIBRARY_ROUTES = listOf(
+    "library", "watchlist", "lists", "downloads", "recordings", "debrid",
 )
 
 @Composable
@@ -461,7 +472,7 @@ private fun BottomTabBar(current: String, onTab: (MobileTab) -> Unit, modifier: 
                                 .width(pillW)
                                 .clip(RoundedCornerShape(percent = 50))
                                 .background(
-                                    if (selected) EnktelBlue.copy(alpha = 0.18f) else Color.Transparent,
+                                    if (selected) tv.enktel.app.ui.theme.EnktelText.copy(alpha = 0.12f) else Color.Transparent,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -469,16 +480,17 @@ private fun BottomTabBar(current: String, onTab: (MobileTab) -> Unit, modifier: 
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
-                                    if (selected) EnktelBlue else EnktelTextDim,
+                                    if (selected) tv.enktel.app.ui.theme.EnktelText else EnktelTextDim,
                                 ),
                                 modifier = Modifier.height(21.dp),
                             )
                         }
                         Text(
-                            tab.label,
-                            fontSize = 10.sp,
-                            color = if (selected) EnktelBlue else EnktelTextDim,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            tv.enktel.app.i18n.LocalStrings.current.navLabel(tab.id) ?: tab.label,
+                            fontSize = 11.sp,
+                            color = if (selected) tv.enktel.app.ui.theme.EnktelText else EnktelTextDim,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
                         )
                     }
                 }

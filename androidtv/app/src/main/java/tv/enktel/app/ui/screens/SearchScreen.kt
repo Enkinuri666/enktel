@@ -1,6 +1,13 @@
 package tv.enktel.app.ui.screens
 
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import tv.enktel.app.ui.components.tapClick
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -168,6 +175,14 @@ fun SearchScreen(
     // for ran off the right edge. ScreenShape knows what the viewport is;
     // 48 dp is a television's overscan margin, not a phone's.
     val shape = rememberScreenShape()
+    // Which result lists have been opened past their first few rows. Reset
+    // with every new search, because a new query is a new list.
+    var expandedSections by remember(query) { mutableStateOf(setOf<String>()) }
+    // Theme colours are read here: the list's builder below is not a
+    // composable, so it cannot read them itself.
+    val accentBlue = EnktelBlue
+    val accentLive = EnktelLive
+    val accentPurple = EnktelPurple
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -176,7 +191,17 @@ fun SearchScreen(
     ) {
         item {
             Column(Modifier.padding(horizontal = shape.padH)) {
-                SectionTitle(t.searchTitle)
+                tv.enktel.app.ui.ds.EnkTopBar(
+                    title = t.searchTitle,
+                    subtitle = "Channels, matches, the guide, films and series",
+                    actions = {
+                        tv.enktel.app.ui.ds.EnkIconButton(
+                            androidx.compose.material.icons.Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            onClick = { nav.navigate("settings") { launchSingleTop = true } },
+                        )
+                    },
+                )
                 Spacer(Modifier.height(12.dp))
                 TvTextField(
                     query, { query = it },
@@ -203,7 +228,7 @@ fun SearchScreen(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(items = shown, key = { seg: Segment -> seg.id }) { seg ->
                                 GlassChip(
-                                    seg.count?.let { "${seg.label} $it" } ?: seg.label,
+                                    seg.count?.let { "${seg.label} · $it" } ?: seg.label,
                                     selected = seg.id == scope0,
                                     onClick = { scope0 = seg.id },
                                 )
@@ -257,63 +282,84 @@ fun SearchScreen(
                 }
             }
         }
+        // EnkTel 2: channels, matches and guide hits are lists of rows, the
+        // shape the Live TV page draws them in. They were rails of wide 16:9
+        // cards with a two-letter monogram where the picture should be, so a
+        // search for a team showed three grey boxes saying "PL" side by side
+        // and the words that told them apart cut off at the screen's edge.
         if (channels.isNotEmpty() && show("live")) {
-            item {
-                ContentRail(t.railChannels, channels, accent = EnktelBlue, key = { it.key }) { ch ->
-                    PosterCard(ch.name, ch.logo, wide = true, subtitle = ch.categoryName,
-                        onClick = { nav.navigate("live?ch=${ch.key}") })
-                }
+            searchSection(
+                key = "channels", title = t.railChannels, accent = accentBlue,
+                rows = channels, expanded = "channels" in expandedSections,
+                padH = shape.padH,
+                onExpand = { expandedSections = expandedSections + "channels" },
+                rowKey = { it.key },
+            ) { ch ->
+                SearchResultRow(
+                    logo = ch.logo, name = ch.name,
+                    title = tv.enktel.app.data.repo.ChannelFilters.displayName(ch.name),
+                    subtitle = listOfNotNull(
+                        ch.num.takeIf { it > 0 }?.toString(),
+                        tv.enktel.app.data.repo.ChannelFilters.categoryLabel(ch.categoryName).ifBlank { null },
+                    ).joinToString(" · "),
+                    onClick = { nav.navigate("live?ch=${ch.key}") },
+                )
             }
         }
         // Sport. Above the guide because someone typing a team name wants the
         // match, and above Movies because a fixture is the thing with a
-        // kick-off time — it is the only result on the screen that stops being
-        // available if they read past it.
+        // kick-off time.
         if (sportHits.isNotEmpty() && show("sport")) {
-            item {
+            searchSection(
+                key = "sport", title = t.railSport, accent = accentLive,
+                rows = sportHits, expanded = "sport" in expandedSections,
+                padH = shape.padH,
+                onExpand = { expandedSections = expandedSections + "sport" },
+                rowKey = { "${it.event.program.id}" },
+            ) { hit ->
+                val ev = hit.event
                 val fmt = remember(t) { java.text.SimpleDateFormat(t.dayTimeFormat, t.locale) }
-                ContentRail(t.railSport, sportHits, accent = EnktelLive,
-                    key = { "${it.event.program.id}" }) { hit ->
-                    val ev = hit.event
-                    // What a fixture row has to answer, in order: is it on
-                    // now, what sport, which channel, and is it somewhere
-                    // else too.
-                    val when0 = when (ev.phase) {
-                        "LIVE" -> "● ${t.live}"
-                        "FINISHED" -> t.ended
-                        else -> fmt.format(java.util.Date(ev.startMs))
-                    }
-                    val also = if (hit.alsoOn > 0) t.alsoOnMore.format(hit.alsoOn) else null
-                    PosterCard(
-                        ev.title, ev.channel.logo, wide = true,
-                        subtitle = listOfNotNull(when0, t.sport(ev.sport), ev.channel.name, also)
-                            .joinToString(" · "),
-                        onClick = { nav.navigate("live?ch=${ev.channel.key}") },
-                    )
+                val when0 = when (ev.phase) {
+                    "LIVE" -> t.live
+                    "FINISHED" -> t.ended
+                    else -> fmt.format(java.util.Date(ev.startMs))
                 }
+                val also = if (hit.alsoOn > 0) t.alsoOnMore.format(hit.alsoOn) else null
+                SearchResultRow(
+                    logo = ev.channel.logo, name = ev.channel.name,
+                    title = ev.title,
+                    subtitle = listOfNotNull(
+                        when0, t.sport(ev.sport),
+                        tv.enktel.app.data.repo.ChannelFilters.displayName(ev.channel.name), also,
+                    ).joinToString(" · "),
+                    live = ev.phase == "LIVE",
+                    onClick = { nav.navigate("live?ch=${ev.channel.key}") },
+                )
             }
         }
-        // Master-search EPG rail: everything else the guide matched, sorted by
-        // earliest start. Tap to open the channel it is on. Fixtures have
-        // already been taken out above, so a match never shows up twice.
+        // Everything else the guide matched, earliest first. Fixtures were
+        // taken out above, so a match never shows up twice.
         if (guideOnly.isNotEmpty() && show("guide")) {
-            item {
-                val epgWithChan = remember(guideOnly, channels) {
-                    guideOnly.map { p -> p to channels.firstOrNull { it.epgId == p.epgId } }
-                }
+            val epgWithChan = guideOnly.map { pr -> pr to channels.firstOrNull { it.epgId == pr.epgId } }
+            searchSection(
+                key = "guide", title = t.railInGuide, accent = accentPurple,
+                rows = epgWithChan, expanded = "guide" in expandedSections,
+                padH = shape.padH,
+                onExpand = { expandedSections = expandedSections + "guide" },
+                rowKey = { "${it.first.id}" },
+            ) { (prog, ch) ->
                 val fmt = remember(t) { java.text.SimpleDateFormat(t.dayTimeFormat, t.locale) }
-                ContentRail(t.railInGuide, epgWithChan, accent = EnktelPurple,
-                    key = { "${it.first.id}" }) { (prog, ch) ->
-                    val time = fmt.format(java.util.Date(prog.startMs))
-                    PosterCard(
-                        prog.title, ch?.logo.orEmpty(), wide = true,
-                        subtitle = listOfNotNull(time, ch?.name).joinToString(" · "),
-                        onClick = {
-                            if (ch != null) nav.navigate("live?ch=${ch.key}")
-                            else nav.navigate("guide")
-                        },
-                    )
-                }
+                SearchResultRow(
+                    logo = ch?.logo.orEmpty(), name = ch?.name ?: prog.title,
+                    title = prog.title,
+                    subtitle = listOfNotNull(
+                        fmt.format(java.util.Date(prog.startMs)),
+                        ch?.name?.let { tv.enktel.app.data.repo.ChannelFilters.displayName(it) },
+                    ).joinToString(" · "),
+                    onClick = {
+                        if (ch != null) nav.navigate("live?ch=${ch.key}") else nav.navigate("guide")
+                    },
+                )
             }
         }
         if (movies.isNotEmpty() && show("movies")) {
@@ -333,6 +379,106 @@ fun SearchScreen(
                     PosterCard(s.name, s.poster, subtitle = if (s.year > 0) "${s.year}" else "",
                         onClick = { nav.navigate("seriesDetails/${s.key}") })
                 }
+            }
+        }
+    }
+}
+
+
+/**
+ * One kind of search result: a heading, the first few rows, and a button for
+ * the rest. Six rows covers what someone scans before they type more; the
+ * button is there for the times they want the whole list.
+ */
+private fun <T> androidx.compose.foundation.lazy.LazyListScope.searchSection(
+    key: String,
+    title: String,
+    accent: androidx.compose.ui.graphics.Color,
+    rows: List<T>,
+    expanded: Boolean,
+    padH: androidx.compose.ui.unit.Dp,
+    onExpand: () -> Unit,
+    rowKey: (T) -> Any,
+    row: @Composable (T) -> Unit,
+) {
+    val shown = if (expanded) rows else rows.take(SEARCH_ROWS)
+    item(key = "head-$key") {
+        tv.enktel.app.ui.components.SectionHeader(
+            title = title,
+            count = rows.size,
+            accent = accent,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = padH),
+        )
+    }
+    items(shown.size, key = { i -> "$key-${rowKey(shown[i])}" }) { i ->
+        Box(Modifier.padding(horizontal = padH)) { row(shown[i]) }
+    }
+    if (!expanded && rows.size > SEARCH_ROWS) {
+        item(key = "more-$key") {
+            Box(Modifier.padding(horizontal = padH)) {
+                FocusButton("Show all ${rows.size}", onClick = onExpand)
+            }
+        }
+    }
+}
+
+private const val SEARCH_ROWS = 6
+
+@Composable
+private fun SearchResultRow(
+    logo: String,
+    name: String,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    live: Boolean = false,
+) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+    androidx.tv.material3.Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().tapClick(onClick),
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(shape),
+        colors = tv.enktel.app.ui.components.RowFocus.colors(),
+        border = tv.enktel.app.ui.components.RowFocus.border(shape),
+        scale = tv.enktel.app.ui.components.RowFocus.scale(),
+    ) {
+        Row(
+            Modifier.padding(10.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(width = 72.dp, height = 46.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                    .background(androidx.compose.ui.graphics.Color(0xFF0D0D12)),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) {
+                if (logo.isNotBlank()) {
+                    coil3.compose.AsyncImage(
+                        model = logo, contentDescription = null,
+                        modifier = Modifier.fillMaxSize().padding(6.dp),
+                    )
+                } else {
+                    tv.enktel.app.ui.components.Monogram(name)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title, color = tv.enktel.app.ui.theme.EnktelText,
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        subtitle, color = EnktelTextDim, fontSize = 13.sp,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (live) {
+                Spacer(Modifier.width(8.dp))
+                tv.enktel.app.ui.ds.LivePill()
             }
         }
     }

@@ -1,6 +1,10 @@
 package tv.enktel.app.ui.live
 
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -264,21 +268,55 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
         Unit
     }
 
-    Column(Modifier.fillMaxSize().padding(top = shape.padV)) {
-        Row(
-            Modifier.padding(horizontal = hPad),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SectionTitle("Live TV")
-            Spacer(Modifier.weight(1f))
-            Text(
-                "${channels.size} of ${counts[ChannelFilters.ALL] ?: 0} channels",
-                color = EnktelTextDim, fontSize = 12.sp,
-            )
+    // EnkTel 2 opens on the viewer's favourites when they have any. Opening on
+    // "All" put the first forty channels of the provider's order on screen,
+    // which on most lines is a column of identical flag logos for a country
+    // the viewer does not watch. Applied once per visit; choosing All again
+    // sticks.
+    var defaultApplied by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(favouriteKeys) {
+        if (!defaultApplied && favouriteKeys.isNotEmpty()) {
+            favouritesOnly = true
+            defaultApplied = true
         }
-        Spacer(Modifier.height(shape.headerGap))
+    }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    val t = tv.enktel.app.i18n.LocalStrings.current
 
-        // Mode chips: favourites, radio, hidden.
+    Column(Modifier.fillMaxSize().padding(top = shape.padV)) {
+        tv.enktel.app.ui.ds.EnkTopBar(
+            title = t.navLive,
+            subtitle = "%,d channels".format(counts[ChannelFilters.ALL] ?: 0),
+            modifier = Modifier.padding(horizontal = hPad),
+            actions = {
+                tv.enktel.app.ui.ds.EnkIconButton(
+                    androidx.compose.material.icons.Icons.Rounded.Search,
+                    contentDescription = "Search channels",
+                    onClick = { searchOpen = !searchOpen },
+                )
+                tv.enktel.app.ui.ds.EnkIconButton(
+                    androidx.compose.material.icons.Icons.Rounded.Settings,
+                    contentDescription = "Settings",
+                    onClick = { nav.navigate("settings") { launchSingleTop = true } },
+                )
+            },
+        )
+        Spacer(Modifier.height(12.dp))
+        tv.enktel.app.ui.ds.SectionTabs(
+            section = "live", currentRoute = "channels", nav = nav,
+            modifier = Modifier.padding(horizontal = hPad),
+        )
+        Spacer(Modifier.height(12.dp))
+
+        if (searchOpen || query.isNotBlank()) {
+            Box(Modifier.padding(horizontal = hPad)) {
+                TvTextField(query, { query = it }, "Channel name, number or category")
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
+        // One row of filters. It was two (modes, then categories) above a
+        // search box, three bands of controls before the first channel.
         LazyRow(
             modifier = Modifier.tvRailFocus(),
             contentPadding = PaddingValues(horizontal = hPad),
@@ -286,14 +324,37 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
         ) {
             item {
                 GlassChip(
-                    "★ Favourites (${favouriteKeys.size})",
+                    "★ Favourites · ${favouriteKeys.size}",
                     selected = favouritesOnly,
-                    onClick = { favouritesOnly = !favouritesOnly; showHidden = false },
+                    onClick = {
+                        favouritesOnly = !favouritesOnly; showHidden = false; defaultApplied = true
+                        if (favouritesOnly) categoryId = ChannelFilters.ALL
+                    },
                 )
             }
             item {
                 GlassChip(
-                    if (radioOnly == true) "📻 Radio" else "📺 TV",
+                    "All · ${counts[ChannelFilters.ALL] ?: 0}",
+                    selected = categoryId == ChannelFilters.ALL && !favouritesOnly && !showHidden,
+                    onClick = {
+                        categoryId = ChannelFilters.ALL; favouritesOnly = false; showHidden = false
+                        defaultApplied = true
+                    },
+                )
+            }
+            items(categories, key = { it.first }) { (id, name) ->
+                GlassChip(
+                    "${ChannelFilters.categoryLabel(name)} · ${counts[id] ?: 0}",
+                    selected = categoryId == id && !favouritesOnly,
+                    onClick = {
+                        favouritesOnly = false; defaultApplied = true
+                        categoryId = if (categoryId == id) ChannelFilters.ALL else id
+                    },
+                )
+            }
+            item {
+                GlassChip(
+                    "📻 Radio",
                     selected = radioOnly == true,
                     onClick = { radioOnly = if (radioOnly == true) false else true },
                 )
@@ -301,40 +362,12 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
             if (hidden.isNotEmpty()) {
                 item {
                     GlassChip(
-                        "🚫 Hidden (${hidden.size})",
+                        "🚫 Hidden · ${hidden.size}",
                         selected = showHidden,
                         onClick = { showHidden = !showHidden; favouritesOnly = false },
                     )
                 }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-
-        // Category chips, each with its own count.
-        LazyRow(
-            modifier = Modifier.tvRailFocus(),
-            contentPadding = PaddingValues(horizontal = hPad),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item {
-                GlassChip(
-                    "All (${counts[ChannelFilters.ALL] ?: 0})",
-                    selected = categoryId == ChannelFilters.ALL,
-                    onClick = { categoryId = ChannelFilters.ALL },
-                )
-            }
-            items(categories, key = { it.first }) { (id, name) ->
-                GlassChip(
-                    "$name (${counts[id] ?: 0})",
-                    selected = categoryId == id,
-                    onClick = { categoryId = if (categoryId == id) ChannelFilters.ALL else id },
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-
-        Box(Modifier.padding(horizontal = hPad)) {
-            TvTextField(query, { query = it }, "Search channels — name, number or category")
         }
         Spacer(Modifier.height(12.dp))
 
@@ -379,7 +412,10 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
             modifier = Modifier.fillMaxSize(),
             enabled = isMobile,
         ) {
-        val cardWidth = if (isMobile) 116.dp else 168.dp
+        // EnkTel 2 lists channels as rows (logo, name, what is on and how far
+        // through) rather than as tiles of logos. One column on a phone held
+        // upright, two or three on a television.
+        val cardWidth = if (shape.narrow) 300.dp else 340.dp
         // Declared once and used by both the reels and the grid: the card
         // needs a dozen pieces of this screen's state, and writing that call
         // out twice is how the two drift apart.
@@ -420,7 +456,7 @@ fun ChannelBrowserScreen(graph: AppGraph, nav: NavHostController) {
             modifier = Modifier.fillMaxSize().tvGridFocus(pos.focusEntry),
             contentPadding = PaddingValues(horizontal = hPad, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // A reel is one full-width row holding its own horizontal list.
             // The grid stays the root — a vertical list inside a vertical list
@@ -499,6 +535,7 @@ private fun ChannelCard(
     var menuOpen by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val shareToaster = tv.enktel.app.ui.components.LocalToaster.current
+    val shape = RoundedCornerShape(16.dp)
     Surface(
         onClick = { if (menuOpen) menuOpen = false else onPlay() },
         onLongClick = { menuOpen = !menuOpen },
@@ -513,110 +550,112 @@ private fun ChannelCard(
                     onLongPress = { menuOpen = !menuOpen },
                 )
             },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = EnktelSurface,
             focusedContainerColor = EnktelSurfaceHigh,
-            contentColor = Color.White,
-            focusedContentColor = Color.White,
+            contentColor = tv.enktel.app.ui.theme.EnktelText,
+            focusedContentColor = tv.enktel.app.ui.theme.EnktelText,
         ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
         border = ClickableSurfaceDefaults.border(
-            // Brand-gradient focus ring, matching the posters — the identity
-            // reads on every channel you land on.
             focusedBorder = Border(
                 border = androidx.compose.foundation.BorderStroke(
-                    2.dp,
-                    Brush.linearGradient(EnktelBrandGradient),
+                    tv.enktel.app.ui.theme.EnktelFocusRingWidth,
+                    EnktelBlue,
                 ),
-                shape = RoundedCornerShape(12.dp),
+                shape = shape,
             ),
         ),
     ) {
-        Column(Modifier.padding(10.dp)) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (channel.logo.isNotBlank()) {
-                    AsyncImage(
-                        model = channel.logo,
-                        contentDescription = channel.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().padding(6.dp),
-                    )
-                } else {
-                    tv.enktel.app.ui.components.Monogram(channel.name)
-                }
-                // Status + favourite markers, top corners.
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // The logo on a plate of its own: channel logos are a mix of
+                // transparent PNGs and white-boxed JPEGs, and without the plate
+                // half a provider's line renders as blank tiles.
+                Box(
+                    Modifier
+                        .width(84.dp)
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF0D0D12)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (favourite) Text("★", color = EnktelBlue, fontSize = 12.sp)
-                    if (isHidden) tv.enktel.app.ui.components.GlyphIcon("🚫", tint = EnktelTextDim, size = 12.dp)
+                    if (channel.logo.isNotBlank()) {
+                        AsyncImage(
+                            model = channel.logo,
+                            contentDescription = channel.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(7.dp),
+                        )
+                    } else {
+                        tv.enktel.app.ui.components.Monogram(channel.name)
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (channel.num > 0) {
+                            Text(
+                                "${channel.num}",
+                                color = tv.enktel.app.ui.theme.EnktelTextFaint,
+                                fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.width(7.dp))
+                        }
+                        Text(
+                            // The provider's country prefix off the front — see
+                            // ChannelFilters.displayName.
+                            ChannelFilters.displayName(channel.name),
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        now?.title?.ifBlank { null }
+                            ?: ChannelFilters.categoryLabel(channel.categoryName).ifBlank { " " },
+                        color = if (now != null) EnktelTextDim else tv.enktel.app.ui.theme.EnktelTextFaint,
+                        fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    // How far through, and how long is left. The title alone
+                    // says what is on; this says whether you have missed it.
+                    if (now != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            tv.enktel.app.ui.ds.EnkProgress(
+                                NowPlaying.progress(now.startMs, now.endMs, nowMs),
+                                modifier = Modifier.weight(1f),
+                            )
+                            NowPlaying.remaining(now.endMs, nowMs)?.let { left ->
+                                Spacer(Modifier.width(8.dp))
+                                Text(left, color = tv.enktel.app.ui.theme.EnktelTextFaint, fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Box(
                         Modifier.size(8.dp).clip(CircleShape).background(
                             when (status) {
                                 ChannelStatus.State.UP -> EnktelOk
                                 ChannelStatus.State.DOWN -> EnktelLive
-                                ChannelStatus.State.UNKNOWN -> EnktelTextDim.copy(alpha = 0.45f)
+                                ChannelStatus.State.UNKNOWN -> EnktelTextDim.copy(alpha = 0.35f)
                             },
                         ),
                     )
-                }
-                if (channel.num > 0) {
-                    Text(
-                        "${channel.num}",
-                        color = EnktelTextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                // The provider's country prefix off the front — see
-                // ChannelFilters.displayName. On a 120 dp cell it was five
-                // characters every card repeated, and the name was what got
-                // the ellipsis.
-                ChannelFilters.displayName(channel.name),
-                fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                now?.title?.ifBlank { null } ?: channel.categoryName.ifBlank { " " },
-                color = if (now != null) EnktelBlue else EnktelTextDim,
-                fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            // How far through, and how long is left. The title alone says
-            // what is on; this is what says whether you have missed it, and
-            // it is the one thing that made this a channel list rather than
-            // a live guide.
-            if (now != null) {
-                val progress = NowPlaying.progress(now.startMs, now.endMs, nowMs)
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.White.copy(alpha = 0.12f)),
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(progress)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Brush.horizontalGradient(EnktelBrandGradient)),
-                    )
-                }
-                NowPlaying.remaining(now.endMs, nowMs)?.let { left ->
-                    Spacer(Modifier.height(3.dp))
-                    Text(left, color = EnktelTextDim, fontSize = 9.sp, maxLines = 1)
+                    if (favourite) {
+                        androidx.tv.material3.Icon(
+                            Icons.Rounded.Star, contentDescription = "Favourite",
+                            tint = EnktelBlue, modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    if (isHidden) tv.enktel.app.ui.components.GlyphIcon("🚫", tint = EnktelTextDim, size = 14.dp)
                 }
             }
 

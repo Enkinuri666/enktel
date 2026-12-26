@@ -116,6 +116,22 @@ class DownloadHub(
     // stop the coroutine mid-flight.
     private val sysJobs = mutableMapOf<String, Long>()
     private val parallelJobs = mutableMapOf<String, ParallelDownloader.Handle>()
+
+    /**
+     * Downloads [launchParallel] has committed to but whose job is not in
+     * [parallelJobs] yet.
+     *
+     * The job is created inside a coroutine, so for a moment after
+     * [startParallel] returns it is in neither place. [pump] counted only
+     * [parallelJobs], saw a free slot in that moment and started a second
+     * download on a line that allows one: "2 in flight on a 2-connection
+     * line", which is what DownloadQueueTest kept catching on CI. Counting
+     * these as well closes the gap. Guarded by [jobsLock].
+     */
+    private val startingJobs = mutableSetOf<String>()
+
+    /** Downloads cancelled while still in [startingJobs]: stopped as soon as their job exists. */
+    private val cancelledWhileStarting = mutableSetOf<String>()
     private val jobsLock = Any()
     /**
      * Serialises admission.
@@ -415,7 +431,7 @@ class DownloadHub(
                     maxConnections,
                     tv.enktel.app.data.net.LineLimits.playbackHoldsLine.value,
                 )
-                val running = synchronized(jobsLock) { parallelJobs.size }
+                val running = synchronized(jobsLock) { parallelJobs.size + startingJobs.size }
                 if (DownloadBudget.slotsFree(plan, running) <= 0) return
                 // startParallel registers the job before it returns, so the
                 // next turn of this loop counts it. When it cannot start at
@@ -686,7 +702,11 @@ class DownloadHub(
         userAgent: String,
     ) {
         val id = entry.id
+        // Counted as running from this moment, before the coroutine below
+        // has had a chance to run. See [startingJobs].
+        synchronized(jobsLock) { startingJobs.add(id) }
         scope.launch {
+        try {
         // The opt-in over-cap probe: one connection beyond what the line
         // declares, until its panel says no. See DownloadBudget.overCapStreams.
         val lineCap = maxConnectionsFor(entry.profileId)
@@ -750,7 +770,7 @@ class DownloadHub(
                     val bytes = e.sizeBytes.coerceAtLeast(e.downloadedBytes)
                     dao.updateResumeState(id, "", 100, bytes, bytes)
                     dao.markDone(id, path)
-                    synchronized(jobsLock) { parallelJobs.remove(id) }
+                    synchronized(jobsLock) { parallelJobs.remove(id); startingJobs.remove(id) }
                     syncKeepAlive()
                     clearRate(id)
                     refreshTotals()
@@ -760,7 +780,7 @@ class DownloadHub(
             onError = { msg ->
                 scope.launch {
                     dao.markFailed(id, msg)
-                    synchronized(jobsLock) { parallelJobs.remove(id) }
+                    synchronized(jobsLock) { parallelJobs.remove(id); startingJobs.remove(id) }
                     syncKeepAlive()
                     clearRate(id)
                     pump()
@@ -770,7 +790,7 @@ class DownloadHub(
                 scope.launch {
                     val pct = if (total > 0) ((downloaded * 100.0) / total).toInt().coerceIn(0, 100) else 0
                     dao.markPaused(id, state, pct, downloaded, total)
-                    synchronized(jobsLock) { parallelJobs.remove(id) }
+                    synchronized(jobsLock) { parallelJobs.remove(id); startingJobs.remove(id) }
                     syncKeepAlive()
                     clearRate(id)
                     refreshTotals()
@@ -779,8 +799,22 @@ class DownloadHub(
                 }
             },
         )
-        synchronized(jobsLock) { parallelJobs[id] = handle }
+        // Only while it is still starting: a download that failed or was
+        // paused before this line ran has already been taken off, and
+        // registering its dead handle now would hold a slot for good.
+        val cancelNow = synchronized(jobsLock) {
+            if (startingJobs.remove(id)) parallelJobs[id] = handle
+            cancelledWhileStarting.remove(id)
+        }
+        if (cancelNow) {
+            synchronized(jobsLock) { parallelJobs.remove(id) }
+            handle.cancel()
+        }
         syncKeepAlive()
+        } catch (t: Throwable) {
+            synchronized(jobsLock) { startingJobs.remove(id) }
+            throw t
+        }
         }
     }
 
@@ -836,7 +870,10 @@ class DownloadHub(
         scope.launch {
             val sysId = synchronized(jobsLock) { sysJobs.remove(entryId) }
             if (sysId != null) dm.remove(sysId)
-            val parHandle = synchronized(jobsLock) { parallelJobs.remove(entryId) }
+            val parHandle = synchronized(jobsLock) {
+                if (startingJobs.remove(entryId)) cancelledWhileStarting.add(entryId)
+                parallelJobs.remove(entryId)
+            }
             parHandle?.cancel?.invoke()
             // Cancelling the last one has to release the process too, or the
             // notification outlives the work it describes.
