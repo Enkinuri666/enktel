@@ -8,6 +8,8 @@ import tv.enktel.app.ui.components.MORE_ITEM
 import tv.enktel.app.ui.components.SIMPLE_ITEMS
 import tv.enktel.app.ui.components.hiddenInSimpleMenu
 import tv.enktel.app.ui.components.navItemsFor
+import tv.enktel.app.ui.components.phoneMoreItems
+import tv.enktel.app.ui.mobile.MOBILE_TABS
 
 /**
  * The short menu must not lose anything.
@@ -80,5 +82,27 @@ class NavMenuTest {
             assertTrue("${item.id} has no route", item.route.isNotBlank())
             assertTrue("${item.id} has no label", item.label.isNotBlank())
         }
+    }
+
+    @Test
+    fun `every destination is reachable on a phone`() {
+        val bar = MOBILE_TABS.map { it.route }.toSet()
+        val reachable = bar + phoneMoreItems(bar).map { it.route }
+        val missing = FULL_ITEMS.map { it.route }.filter { it !in reachable }
+        assertTrue("unreachable on a phone: $missing", missing.isEmpty())
+    }
+
+    @Test
+    fun `media hub is in the phone's more sheet`() {
+        val bar = MOBILE_TABS.map { it.route }.toSet()
+        assertTrue(phoneMoreItems(bar).any { it.route == "mediaHub" })
+    }
+
+    @Test
+    fun `the phone's more sheet repeats nothing from the bar`() {
+        val bar = MOBILE_TABS.map { it.route }.toSet()
+        val sheet = phoneMoreItems(bar).map { it.route }
+        assertTrue("on both: ${sheet.filter { it in bar }}", sheet.none { it in bar })
+        assertEquals(sheet.size, sheet.toSet().size)
     }
 }
