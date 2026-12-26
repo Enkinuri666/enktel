@@ -178,6 +178,11 @@ fun SearchScreen(
     // Which result lists have been opened past their first few rows. Reset
     // with every new search, because a new query is a new list.
     var expandedSections by remember(query) { mutableStateOf(setOf<String>()) }
+    // Theme colours are read here: the list's builder below is not a
+    // composable, so it cannot read them itself.
+    val accentBlue = EnktelBlue
+    val accentLive = EnktelLive
+    val accentPurple = EnktelPurple
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -284,7 +289,7 @@ fun SearchScreen(
         // and the words that told them apart cut off at the screen's edge.
         if (channels.isNotEmpty() && show("live")) {
             searchSection(
-                key = "channels", title = t.railChannels, accent = EnktelBlue,
+                key = "channels", title = t.railChannels, accent = accentBlue,
                 rows = channels, expanded = "channels" in expandedSections,
                 padH = shape.padH,
                 onExpand = { expandedSections = expandedSections + "channels" },
@@ -306,7 +311,7 @@ fun SearchScreen(
         // kick-off time.
         if (sportHits.isNotEmpty() && show("sport")) {
             searchSection(
-                key = "sport", title = t.railSport, accent = EnktelLive,
+                key = "sport", title = t.railSport, accent = accentLive,
                 rows = sportHits, expanded = "sport" in expandedSections,
                 padH = shape.padH,
                 onExpand = { expandedSections = expandedSections + "sport" },
@@ -337,7 +342,7 @@ fun SearchScreen(
         if (guideOnly.isNotEmpty() && show("guide")) {
             val epgWithChan = guideOnly.map { pr -> pr to channels.firstOrNull { it.epgId == pr.epgId } }
             searchSection(
-                key = "guide", title = t.railInGuide, accent = EnktelPurple,
+                key = "guide", title = t.railInGuide, accent = accentPurple,
                 rows = epgWithChan, expanded = "guide" in expandedSections,
                 padH = shape.padH,
                 onExpand = { expandedSections = expandedSections + "guide" },

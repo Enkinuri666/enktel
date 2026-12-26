@@ -109,7 +109,10 @@ fun RecordingsScreen(graph: AppGraph, nav: NavHostController) {
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         item {
-            SectionTitle("DVR Recordings")
+            tv.enktel.app.ui.ds.LibrarySectionHeader(
+                nav = nav, route = "recordings",
+                subtitle = "Programmes you've recorded or scheduled",
+            )
             Spacer(Modifier.height(14.dp))
             StorageSummary(usedBytes = usedBytes, freeBytes = freeBytes)
         }

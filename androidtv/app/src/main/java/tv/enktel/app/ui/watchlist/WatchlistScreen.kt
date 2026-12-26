@@ -55,22 +55,20 @@ fun WatchlistScreen(graph: AppGraph, nav: NavHostController) {
 
     val shape = tv.enktel.app.ui.components.rememberScreenShape()
     Column(Modifier.fillMaxSize().padding(top = shape.padV)) {
-        Row(
-            Modifier.padding(horizontal = shape.padH),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SectionTitle("My Watchlist")
-            Spacer(Modifier.height(10.dp))
-        }
+        tv.enktel.app.ui.ds.LibrarySectionHeader(
+            nav = nav, route = "watchlist",
+            subtitle = "Films and series you've saved for later",
+            modifier = Modifier.padding(horizontal = shape.padH),
+        )
         // No "FILTER" caption: three chips reading All, Movies, Series under
         // a title that says Watchlist do not need to be told what they are.
         Row(
             Modifier.padding(start = shape.padH, end = shape.padH, top = 12.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            GlassChip("All (${all.size})", selected = kind == "all", onClick = { kind = "all" })
-            GlassChip("Movies ($movieCount)", selected = kind == "vod", onClick = { kind = "vod" })
-            GlassChip("Series ($seriesCount)", selected = kind == "series", onClick = { kind = "series" })
+            GlassChip("All · ${all.size}", selected = kind == "all", onClick = { kind = "all" })
+            GlassChip("Movies · $movieCount", selected = kind == "vod", onClick = { kind = "vod" })
+            GlassChip("Series · $seriesCount", selected = kind == "series", onClick = { kind = "series" })
         }
         if (items.isEmpty()) {
             // Tells the viewer *which* list is empty, so the two cases read

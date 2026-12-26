@@ -103,3 +103,26 @@ fun LiveSectionHeader(
         SectionTabs("live", route, nav)
     }
 }
+
+/**
+ * The top of the Watchlist, My lists, Downloads and Recordings pages: the
+ * Library's name and the strip that moves between the four.
+ */
+@Composable
+fun LibrarySectionHeader(
+    nav: NavHostController,
+    route: String,
+    modifier: Modifier = Modifier,
+    subtitle: String = "",
+) {
+    val t = tv.enktel.app.i18n.LocalStrings.current
+    androidx.compose.foundation.layout.Column(modifier) {
+        EnkTopBar(
+            title = t.navLibrary,
+            subtitle = subtitle,
+            actions = { MainScreenActions(nav) },
+        )
+        androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(12.dp))
+        SectionTabs("library", route, nav)
+    }
+}

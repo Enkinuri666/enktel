@@ -157,8 +157,8 @@ fun DownloadsScreen(graph: AppGraph, nav: NavHostController) {
         Modifier.fillMaxSize().background(EnktelBg)
             .padding(start = shape.padH, end = shape.padH, top = shape.padV),
     ) {
-        tv.enktel.app.ui.components.ScreenHeader(
-            title = "Downloads & DVR",
+        tv.enktel.app.ui.ds.LibrarySectionHeader(
+            nav = nav, route = "downloads",
             subtitle = "${totalBytes.humanBytes()} on this device",
         )
         Spacer(Modifier.height(8.dp))
@@ -302,22 +302,10 @@ fun DownloadsScreen(graph: AppGraph, nav: NavHostController) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = shape.padV + 8.dp),
         ) {
-            if (done.isNotEmpty()) {
-                item(key = "downloadedCards") {
-                    Column {
-                        Text("Downloaded Content", color = EnktelTextDim, fontSize = 20.sp)
-                        Spacer(Modifier.height(10.dp))
-                        androidx.compose.foundation.lazy.LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
-                        ) {
-                            items(done, key = { "card-" + it.id }) { entry ->
-                                DownloadedCard(entry, onPlay = playAction(entry, nav))
-                            }
-                        }
-                    }
-                }
-            }
+            // EnkTel 2: no "Downloaded Content" rail here. It drew every
+            // finished download as a big card and then the same downloads
+            // again as rows under Movies and each series, so a finished film
+            // was on the page twice.
             if (running.isNotEmpty()) {
                 item { GroupHeader("In progress", running.size) }
                 items(running, key = { it.id }) { entry ->
@@ -333,7 +321,7 @@ fun DownloadsScreen(graph: AppGraph, nav: NavHostController) {
                 item { Spacer(Modifier.height(6.dp)) }
             }
             if (doneMovies.isNotEmpty()) {
-                item { GroupHeader("Movies", doneMovies.size) }
+                item { GroupHeader("Movies, ready to watch", doneMovies.size) }
                 items(doneMovies, key = { it.id }) { entry ->
                     DownloadRow(
                         entry,
@@ -581,32 +569,3 @@ private fun DownloadRow(
 }
 
 
-/** v1.89 downloaded-content card: artwork, title and what it is. */
-@Composable
-private fun DownloadedCard(entry: DownloadEntry, onPlay: (() -> Unit)?) {
-    Column(Modifier.width(300.dp)) {
-        tv.enktel.app.ui.components.FrostCard(
-            onClick = { onPlay?.invoke() },
-            width = 300.dp, height = 168.dp,
-        ) { _ ->
-            Box(Modifier.fillMaxSize()) {
-                if (entry.poster.isNotBlank()) {
-                    coil3.compose.AsyncImage(
-                        model = entry.poster, contentDescription = entry.title,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    tv.enktel.app.ui.components.Monogram(entry.title)
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(entry.title, color = Color.White, fontSize = 18.sp, maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        Text(
-            if (entry.kind == "episode") "S${entry.season}:E${entry.episode} (Episode)" else "(Movie)",
-            color = EnktelTextDim, fontSize = 14.sp,
-        )
-    }
-}
