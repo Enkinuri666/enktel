@@ -517,7 +517,7 @@ fun PosterCard(
             if (!wasFocused && it.isFocused) NavSounds.click()
             focusedPoster?.report(it.isFocused, imageUrl)
         },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             focusedContainerColor = Color.Transparent,
@@ -526,7 +526,7 @@ fun PosterCard(
         border = ClickableSurfaceDefaults.border(
             focusedBorder = androidx.tv.material3.Border(
                 border = androidx.compose.foundation.BorderStroke(EnktelFocusRingWidth, EnktelBlue),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
             ),
         ),
     ) {
@@ -538,12 +538,12 @@ fun PosterCard(
                 .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
                 .shadow(
                     elevation = if (focused) EnktelFocusGlowRadius else elevation,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     clip = false,
                     ambientColor = Color.Black,
                     spotColor = if (focused) EnktelFocusGlow else Color.Black,
                 )
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(EnktelSurfaceHigh),
         ) {
             if (imageUrl.isNotBlank()) {

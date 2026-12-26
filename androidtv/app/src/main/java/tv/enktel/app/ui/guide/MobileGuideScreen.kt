@@ -227,18 +227,13 @@ internal fun MobileGuideScreen(graph: AppGraph, nav: NavHostController) {
 
   Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(top = 12.dp)) {
-        Row(
-            Modifier.padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SectionTitle("TV Guide")
-            Spacer(Modifier.weight(1f))
-            Text(
-                "${channels.size} of ${counts[ChannelFilters.ALL] ?: 0}",
-                color = EnktelTextDim, fontSize = 12.sp,
-            )
-        }
-        Spacer(Modifier.height(10.dp))
+        tv.enktel.app.ui.ds.LiveSectionHeader(
+            nav = nav,
+            route = "guide",
+            subtitle = "Guide · ${channels.size} of ${counts[ChannelFilters.ALL] ?: 0} channels",
+            modifier = Modifier.padding(horizontal = 18.dp),
+        )
+        Spacer(Modifier.height(12.dp))
 
         // Day picker chip strip
         LazyRow(
@@ -267,21 +262,21 @@ internal fun MobileGuideScreen(graph: AppGraph, nav: NavHostController) {
         ) {
             item {
                 GlassChip(
-                    "All (${counts[ChannelFilters.ALL] ?: 0})",
+                    "All · ${counts[ChannelFilters.ALL] ?: 0}",
                     selected = categoryId == ChannelFilters.ALL,
                     onClick = { categoryId = ChannelFilters.ALL },
                 )
             }
             item {
                 GlassChip(
-                    "★ Favourites (${favouriteKeys.size})",
+                    "★ Favourites · ${favouriteKeys.size}",
                     selected = favouritesOnly,
                     onClick = { favouritesOnly = !favouritesOnly },
                 )
             }
             items(categories, key = { it.first }) { (id, name) ->
                 GlassChip(
-                    "$name (${counts[id] ?: 0})",
+                    "${ChannelFilters.categoryLabel(name).ifBlank { name }} · ${counts[id] ?: 0}",
                     selected = categoryId == id,
                     onClick = { categoryId = if (categoryId == id) ChannelFilters.ALL else id },
                 )
@@ -290,12 +285,12 @@ internal fun MobileGuideScreen(graph: AppGraph, nav: NavHostController) {
         Spacer(Modifier.height(8.dp))
 
         Box(Modifier.padding(horizontal = 18.dp)) {
-            TvTextField(query, { query = it }, "Search channels")
+            TvTextField(query, { query = it }, "Find a channel")
         }
         Spacer(Modifier.height(10.dp))
 
         if (allChannels.isEmpty()) {
-            CenterMessage("No channels yet — add a playlist in Settings.", icon = androidx.compose.material.icons.Icons.Rounded.LiveTv)
+            CenterMessage("No channels yet. Add a playlist in Settings.", icon = androidx.compose.material.icons.Icons.Rounded.LiveTv)
             return
         }
         if (channels.isEmpty()) {

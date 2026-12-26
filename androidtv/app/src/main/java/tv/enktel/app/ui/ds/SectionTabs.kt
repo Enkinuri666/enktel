@@ -6,6 +6,9 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.navigation.NavHostController
 import tv.enktel.app.ui.components.SECTION_TABS
 import tv.enktel.app.ui.components.Segment
@@ -68,4 +71,35 @@ fun MainScreenActions(nav: NavHostController) {
         contentDescription = "Settings",
         onClick = { nav.navigate("settings") { launchSingleTop = true } },
     )
+}
+
+/**
+ * The top of every Live TV tab: the section's name, a line about what is
+ * showing, the Search and Settings buttons, and the Channels / Guide / On now
+ * / Catch-up strip.
+ *
+ * One header for the four, so they read as one place with four views of it
+ * rather than four screens that happen to be about television.
+ */
+@Composable
+fun LiveSectionHeader(
+    nav: NavHostController,
+    route: String,
+    modifier: Modifier = Modifier,
+    subtitle: String = "",
+    actions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+) {
+    val t = tv.enktel.app.i18n.LocalStrings.current
+    androidx.compose.foundation.layout.Column(modifier) {
+        EnkTopBar(
+            title = t.navLive,
+            subtitle = subtitle,
+            actions = {
+                if (actions != null) actions()
+                MainScreenActions(nav)
+            },
+        )
+        androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(12.dp))
+        SectionTabs("live", route, nav)
+    }
 }

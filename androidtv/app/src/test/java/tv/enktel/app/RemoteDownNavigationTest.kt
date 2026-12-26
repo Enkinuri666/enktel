@@ -95,6 +95,7 @@ class RemoteDownNavigationTest {
                 Movie(
                     key = "$profileId:m$i", profileId = profileId, streamId = (3000 + i).toLong(),
                     name = "Film $i", year = 2000 + (i % 25), categoryId = "v${i % 2}",
+                    poster = "https://example.invalid/poster/$i.jpg",
                     genre = if (i % 2 == 0) "Action" else "Drama",
                     addedAt = System.currentTimeMillis() - i * 86_400_000L,
                 )
@@ -165,6 +166,10 @@ class RemoteDownNavigationTest {
         val p = seedProfile(g)
         seedChannels(g, p)
         seedMovies(g, p)
+        // EnkTel 2's Home shows the viewer's own channels, not the head of
+        // the lineup, so a line with no favourites has no channel row. Give
+        // this one a few, the way a real viewer's Home has them.
+        runBlocking { (1..6).forEach { g.content.toggleFavorite(p, "live", it.toLong()) } }
         themed {
             tv.enktel.app.ui.screens.HomeScreen(g, androidx.navigation.compose.rememberNavController())
         }

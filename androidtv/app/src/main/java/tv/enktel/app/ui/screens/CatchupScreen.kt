@@ -96,7 +96,7 @@ fun CatchupScreen(graph: AppGraph, nav: NavHostController, channelKey: String) {
 
     val shape = tv.enktel.app.ui.components.rememberScreenShape()
     Column(Modifier.fillMaxSize().padding(horizontal = shape.padH, vertical = shape.padV)) {
-        SectionTitle("Catch-Up · ${ch.name}")
+        SectionTitle("Catch-up · ${ch.name}")
         CatchupExplainer(days = CatchupUrls.archiveDays(ch), supported = supported)
         error?.let {
             Spacer(Modifier.height(10.dp))
@@ -165,8 +165,17 @@ fun CatchupBrowseScreen(graph: AppGraph, nav: NavHostController) {
 
     val shape = tv.enktel.app.ui.components.rememberScreenShape()
     Column(Modifier.fillMaxSize().padding(horizontal = shape.padH, vertical = shape.padV)) {
-        SectionTitle("Catch-Up")
         val deepest = channels?.maxOfOrNull { CatchupUrls.archiveDays(it) } ?: 0
+        tv.enktel.app.ui.ds.LiveSectionHeader(
+            nav = nav,
+            route = "catchup",
+            subtitle = when {
+                channels == null -> "Watch programmes that have already aired"
+                channels!!.isEmpty() -> "No channel on your line keeps an archive"
+                else -> "${channels!!.size} channels keep up to $deepest days"
+            },
+        )
+        Spacer(Modifier.height(12.dp))
         CatchupExplainer(days = deepest, supported = !channels.isNullOrEmpty())
         Spacer(Modifier.height(16.dp))
         when {
@@ -195,14 +204,14 @@ fun CatchupBrowseScreen(graph: AppGraph, nav: NavHostController) {
                             Text(
                                 if (ch.num > 0) "${ch.num}" else "—",
                                 Modifier.width(56.dp),
-                                fontSize = 12.sp, color = EnktelTextDim,
+                                fontSize = 13.sp, color = EnktelTextDim, fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                ch.name, Modifier.weight(1f),
-                                fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                tv.enktel.app.data.repo.ChannelFilters.displayName(ch.name), Modifier.weight(1f),
+                                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                "${CatchupUrls.archiveDays(ch)} days back",
+                                "${CatchupUrls.archiveDays(ch)} days",
                                 fontSize = 12.sp, color = EnktelOk, fontWeight = FontWeight.SemiBold,
                             )
                         }

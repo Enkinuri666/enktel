@@ -77,6 +77,12 @@ class NavMenuTest {
     }
 
     @Test
+    fun `movies and series share one strip with platforms and coming soon`() {
+        val vod = SECTION_TABS.getValue("vod").map { it.route }
+        assertEquals(listOf("movies", "series", "discover", "comingSoon"), vod)
+    }
+
+    @Test
     fun `library holds the viewer's own things`() {
         val library = SECTION_TABS.getValue("library").map { it.route }.toSet()
         assertEquals(setOf("watchlist", "lists", "downloads", "recordings"), library)

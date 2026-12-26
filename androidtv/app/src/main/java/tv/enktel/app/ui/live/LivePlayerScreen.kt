@@ -15,6 +15,9 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -889,7 +892,11 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
         // without persistently painting over the video.
         if (showInfo || anyOverlay) {
             tv.enktel.app.ui.components.StreamHealthChip(
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 16.dp),
+                modifier = Modifier.align(Alignment.TopStart).padding(
+                    start = 16.dp,
+                    // Under the phone's top bar rather than on it.
+                    top = if (tv.enktel.app.BuildConfig.FLAVOR == "mobile" && showInfo) 84.dp else 16.dp,
+                ),
             )
         }
 
@@ -925,122 +932,72 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
             )
         }
         if (showInfo && current != null && tv.enktel.app.BuildConfig.FLAVOR == "mobile") {
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                InfoBar(
-                    channel = current!!,
-                    nowNext = nowNext,
-                    statsFlow = engine.stats,
-                    recording = recordingId != 0L,
-                    shiftedFrom = shiftedFrom,
-                    sleepUntil = sleepUntil,
-                    modifier = Modifier,
-                )
-                // On-screen action bar so touch users can reach every player control without
-                // needing a remote/MENU button. Also visible on TV but designed to be tap-safe.
-                // LazyRow so the strip scrolls horizontally on portrait phones instead of
-                // clipping when the ⋯ More button falls off-screen.
-                // v1.26.0 — hoist Discord state above the LazyRow (LazyListScope
-                // isn't @Composable, so remember* / collectAsState must sit here).
-                val shareScope = androidx.compose.runtime.rememberCoroutineScope()
-                val discordUrl by graph.settings.discordWebhook.collectAsStateWithLifecycle(initialValue = "")
-                val voiceChan by graph.settings.discordVoiceChannel.collectAsStateWithLifecycle(initialValue = "Richard's Hangout")
-                // v1.27.0 TV cinematic — floating GlassCard action bar with
-                // 24 dp bottom / horizontal margin, replacing the full-width
-                // dark gradient. Matches the "Apple TV+ style floating OSD"
-                // spec from the design brief.
-                androidx.compose.foundation.layout.Box(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-                ) { tv.enktel.app.ui.components.GlassCard {
-                LazyRow(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .tvRailFocus(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    item {
-                        FocusButton(
-                            "▤ Browse app", accent = true,
-                            onClick = { dockAndBrowse("guide") },
-                        )
-                    }
-                    item { FocusButton("☰ Channels", onClick = { showChannels = true }) }
-                    item { FocusButton("EPG", onClick = { nav.navigate("guide") }) }
-                    item {
-                        FocusButton(
-                            if (recordingId != 0L) "■ REC" else "● Record",
-                            accent = recordingId != 0L,
-                            onClick = {
-                                val ch = current!!
-                                scope.launch {
-                                    if (recordingId == 0L) {
-                                        recordingId = tv.enktel.app.dvr.RecordScheduler.recordNow(
-                                            context, p.id,
-                                            title = nowNext.now?.title ?: ch.name,
-                                            channelName = ch.name,
-                                            streamUrl = graph.content.liveUrl(p, ch, "ts"),
-                                        )
-                                        if (recordingId != 0L) toaster.success("Recording ${ch.name}")
-                                        else toaster.error(RECORD_REFUSED)
-                                    } else {
-                                        tv.enktel.app.dvr.RecordScheduler.cancel(context, recordingId); recordingId = 0L
-                                        toaster.info("Recording stopped")
-                                    }
-                                }
-                            },
-                        )
-                    }
-                    item {
-                        FocusButton(if (isFav) "★" else "☆", accent = isFav, onClick = {
-                            scope.launch { graph.content.toggleFavorite(p.id, "live", current!!.streamId) }
-                        })
-                    }
-                    item { FocusButton("Quality", onClick = { trackMenu = "video" }) }
-                    item { FocusButton("Audio", onClick = { trackMenu = "audio" }) }
-                    item { FocusButton("Subs", onClick = { trackMenu = "subs" }) }
-                    item {
-                        FocusButton("Aspect", onClick = {
-                            aspect = aspect.next()
-                            toaster.info("Aspect: ${aspect.label}")
-                        })
-                    }
-                    item {
-                        FocusButton("⧉ PiP", onClick = {
-                            val ok = (context as? android.app.Activity)?.let { tv.enktel.app.player.PictureInPicture.enter(it) } ?: false
-                            if (!ok) toaster.error("Picture-in-Picture not supported here")
-                        })
-                    }
-                    item {
-                        FocusButton("Cast", icon = androidx.compose.material.icons.Icons.Rounded.Cast, onClick = {
-                            val ok = tv.enktel.app.player.CastToTv.open(context)
-                            if (!ok) toaster.error("Cast picker not available on this device")
-                        })
-                    }
-                    // v1.26.0 — Share to Discord (announces this channel in
-                    // the configured voice channel). Only shown when webhook is set.
-                    // State is hoisted above the LazyRow for @Composable scope.
-                    if (discordUrl.isNotBlank()) {
-                        item {
-                            FocusButton("🎧 Share to $voiceChan", onClick = {
-                                val cur = current
-                                if (cur != null) {
-                                    graph.discord.share(
-                                        shareScope,
-                                        tv.enktel.app.data.net.DiscordAnnouncer.Kind.Live(
-                                            channelName = cur.name,
-                                            logo = cur.logo,
-                                            programTitle = "",
-                                        ),
-                                    )
-                                    toaster.success("Shared to Discord")
-                                }
-                            })
+            // EnkTel 2 phone controls: what is on at the top, six named
+            // buttons at the bottom, everything else behind More. This was a
+            // glass card over the lower third of the picture plus a sideways-
+            // scrolling strip of thirteen text buttons.
+            val shareScope = androidx.compose.runtime.rememberCoroutineScope()
+            val discordUrl by graph.settings.discordWebhook.collectAsStateWithLifecycle(initialValue = "")
+            val voiceChan by graph.settings.discordVoiceChannel.collectAsStateWithLifecycle(initialValue = "")
+            MobileLiveHud(
+                channel = current!!,
+                nowNext = nowNext,
+                statsFlow = engine.stats,
+                recording = recordingId != 0L,
+                shiftedFrom = shiftedFrom,
+                sleepUntil = sleepUntil,
+                isFav = isFav,
+                shareLabel = if (discordUrl.isNotBlank()) "Share to ${voiceChan.ifBlank { "Discord" }}" else null,
+                onMinimise = { dockAndBrowse("guide") },
+                onChannels = { showChannels = true },
+                onGuide = { nav.navigate("guide") },
+                onRecord = {
+                    val ch = current!!
+                    scope.launch {
+                        if (recordingId == 0L) {
+                            recordingId = tv.enktel.app.dvr.RecordScheduler.recordNow(
+                                context, p.id,
+                                title = nowNext.now?.title ?: ch.name,
+                                channelName = ch.name,
+                                streamUrl = graph.content.liveUrl(p, ch, "ts"),
+                            )
+                            if (recordingId != 0L) toaster.success("Recording ${ch.name}")
+                            else toaster.error(RECORD_REFUSED)
+                        } else {
+                            tv.enktel.app.dvr.RecordScheduler.cancel(context, recordingId); recordingId = 0L
+                            toaster.info("Recording stopped")
                         }
                     }
-                    item { FocusButton("⋯ More", onClick = { showQuickMenu = true }) }
-                }
-                } } // close GlassCard { and Box(padding).run { }
-            }
+                },
+                onFavourite = {
+                    scope.launch { graph.content.toggleFavorite(p.id, "live", current!!.streamId) }
+                },
+                onTracks = { trackMenu = "audio" },
+                onMore = { showQuickMenu = true },
+                onCast = {
+                    val ok = tv.enktel.app.player.CastToTv.open(context)
+                    if (!ok) toaster.error("Cast picker not available on this device")
+                },
+                onPip = {
+                    val ok = (context as? android.app.Activity)?.let { tv.enktel.app.player.PictureInPicture.enter(it) } ?: false
+                    if (!ok) toaster.error("Picture-in-Picture not supported here")
+                },
+                onShare = {
+                    val cur = current
+                    if (cur != null) {
+                        graph.discord.share(
+                            shareScope,
+                            tv.enktel.app.data.net.DiscordAnnouncer.Kind.Live(
+                                channelName = cur.name,
+                                logo = cur.logo,
+                                programTitle = "",
+                            ),
+                        )
+                        toaster.success("Shared to Discord")
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         if (showChannels) {
@@ -1258,119 +1215,173 @@ private fun LockOverlay(
     }
 }
 
+/**
+ * The live player's controls on a phone.
+ *
+ * Top: a button to shrink the picture into the mini player and keep browsing,
+ * the channel and what is on, and Cast and picture-in-picture. Bottom: how far
+ * through the programme is and what follows, then six named buttons. The rest
+ * (quality, aspect, sleep timer, restart, multi-view, lock and so on) is the
+ * quick menu behind More, which already held all of it.
+ *
+ * Both halves sit on a fade to black rather than a card, so the picture runs
+ * edge to edge under them.
+ */
 @Composable
-private fun InfoBar(
+private fun MobileLiveHud(
     channel: Channel,
     nowNext: NowNext,
     statsFlow: kotlinx.coroutines.flow.StateFlow<StreamStats>,
     recording: Boolean,
-    shiftedFrom: Long = 0,
-    sleepUntil: Long = 0,
+    shiftedFrom: Long,
+    sleepUntil: Long,
+    isFav: Boolean,
+    shareLabel: String?,
+    onMinimise: () -> Unit,
+    onChannels: () -> Unit,
+    onGuide: () -> Unit,
+    onRecord: () -> Unit,
+    onFavourite: () -> Unit,
+    onTracks: () -> Unit,
+    onMore: () -> Unit,
+    onCast: () -> Unit,
+    onPip: () -> Unit,
+    onShare: () -> Unit,
     modifier: Modifier,
 ) {
-    // Collected here rather than by the caller: this composable only exists
-    // while the info bar is on screen, so a per-second stats emission cannot
-    // reach the whole player.
+    // Collected here: this only exists while the controls are up, so a
+    // per-second stats emission cannot reach the whole player.
     val stats by statsFlow.collectAsStateWithLifecycle()
     val now = nowNext.now
     val next = nowNext.next
-    val isMobile = tv.enktel.app.BuildConfig.FLAVOR == "mobile"
-    val hPad = if (isMobile) 12.dp else 32.dp
-
-    // v1.36.0 — reworked from a full-bleed gradient slab into a floating glass
-    // card, and roughly halved in height.
-    //
-    // The old bar ran edge to edge with a 64 dp logo, 20 sp titles, a two-line
-    // synopsis, a progress bar, an "Up next" line and a control-hints line —
-    // on a phone in landscape that swallowed most of the lower third of the
-    // picture, which is the opposite of what an overlay should do. It also
-    // fought the floating action bar directly beneath it: one full-width
-    // gradient, one inset rounded card.
-    //
-    // What's kept is what someone glances at mid-programme: which channel,
-    // what's on, how far through, what's next. The synopsis is gone (it's a
-    // paragraph nobody reads from the sofa, and it's one tap away in the
-    // guide), the logo is 40 dp, and the times/progress/next collapse onto a
-    // single metadata line. Control hints only show on TV, where the D-pad
-    // mapping isn't discoverable; on touch they were stating the obvious.
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = hPad, vertical = 8.dp)
-            .glassSurface(alpha = 0.70f)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(EnktelSurface),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (channel.logo.isNotBlank()) {
-                    AsyncImage(model = channel.logo, contentDescription = null, modifier = Modifier.fillMaxSize())
-                } else {
-                    tv.enktel.app.ui.components.Monogram(channel.name)
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                // Line 1 — identity and state. Badges stay on this line so the
-                // programme title below always starts at a predictable place.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val clock = System.currentTimeMillis()
+    Box(modifier) {
+        Column(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)))
+                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                tv.enktel.app.ui.ds.EnkIconButton(
+                    Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Keep watching while you browse",
+                    onClick = onMinimise,
+                    size = 40.dp,
+                    tint = Color.White,
+                    container = Color.White.copy(alpha = 0.14f),
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0D0D12)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (channel.num > 0) {
-                        Text("${channel.num}", color = EnktelBlue, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    if (channel.logo.isNotBlank()) {
+                        AsyncImage(model = channel.logo, contentDescription = null, modifier = Modifier.fillMaxSize().padding(4.dp))
+                    } else {
+                        tv.enktel.app.ui.components.Monogram(channel.name)
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (channel.num > 0) {
+                            Text("${channel.num}", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            tv.enktel.app.data.repo.ChannelFilters.displayName(channel.name),
+                            color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                     }
                     Text(
-                        channel.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        now?.title ?: "No guide for this channel",
+                        color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp,
                         maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (recording) Badge("● REC", EnktelLive)
-                    if (shiftedFrom > 0) Badge("⏪ ${hhmm(shiftedFrom)}", EnktelLive)
-                    if (sleepUntil > 0) Badge("☾ ${((sleepUntil - System.currentTimeMillis()) / 60_000).coerceAtLeast(0)}m")
-                    if (channel.hasArchive) Badge("CATCH-UP", EnktelOk)
-                    if (stats.height > 0) Badge("${stats.height}p")
                 }
-                if (now != null) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        now.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                if (shareLabel != null) {
+                    tv.enktel.app.ui.ds.EnkIconButton(
+                        Icons.Rounded.Headphones, contentDescription = shareLabel, onClick = onShare,
+                        size = 40.dp, tint = Color.White, container = Color.Transparent,
                     )
-                    Spacer(Modifier.height(5.dp))
-                    val frac = ((System.currentTimeMillis() - now.startMs).toFloat() /
-                        (now.endMs - now.startMs).coerceAtLeast(1)).coerceIn(0f, 1f)
-                    ProgressBarThin(frac, Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(4.dp))
-                    // One metadata line: elapsed window, minutes left, and what
-                    // follows — the three things worth knowing, in the space the
-                    // old synopsis alone used to take.
-                    val minsLeft = ((now.endMs - System.currentTimeMillis()) / 60_000).coerceAtLeast(0)
-                    Text(
-                        buildString {
-                            append("${hhmm(now.startMs)}–${hhmm(now.endMs)}")
-                            append("  ·  ${minsLeft}m left")
-                            if (next != null) append("  ·  Next ${hhmm(next.startMs)} ${next.title}")
-                        },
-                        color = EnktelTextDim, fontSize = 11.sp,
-                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
+                }
+                tv.enktel.app.ui.ds.EnkIconButton(
+                    Icons.Rounded.Cast, contentDescription = "Cast to a TV", onClick = onCast,
+                    size = 40.dp, tint = Color.White, container = Color.Transparent,
+                )
+                tv.enktel.app.ui.ds.EnkIconButton(
+                    Icons.Rounded.PictureInPictureAlt, contentDescription = "Picture in picture", onClick = onPip,
+                    size = 40.dp, tint = Color.White, container = Color.Transparent,
+                )
+            }
+            // State, in words: on air, recording, rewound, sleep timer, picture size.
+            Row(
+                Modifier.padding(start = 50.dp, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (shiftedFrom > 0) {
+                    tv.enktel.app.ui.ds.EnkPill("From ${hhmm(shiftedFrom)}", container = Color.White.copy(alpha = 0.16f), content = Color.White)
                 } else {
-                    Spacer(Modifier.height(3.dp))
-                    Text("No guide data — Settings ▸ Refresh EPG", color = EnktelTextDim, fontSize = 12.sp)
+                    tv.enktel.app.ui.ds.LivePill()
+                }
+                if (recording) tv.enktel.app.ui.ds.EnkPill("Recording", container = EnktelLive, content = Color.White)
+                if (sleepUntil > 0) {
+                    tv.enktel.app.ui.ds.EnkPill(
+                        "Sleep in ${((sleepUntil - clock) / 60_000).coerceAtLeast(0)} min",
+                        container = Color.White.copy(alpha = 0.16f), content = Color.White,
+                    )
+                }
+                if (stats.height > 0) {
+                    tv.enktel.app.ui.ds.EnkPill("${stats.height}p", container = Color.White.copy(alpha = 0.16f), content = Color.White)
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Text(hhmm(System.currentTimeMillis()), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
-        if (!isMobile) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "OK channels · ◀ list · ▶ options · ▲▼ zap · 0-9 number",
-                color = EnktelTextDim.copy(0.7f), fontSize = 10.sp,
-            )
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.86f))))
+                .padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 14.dp),
+        ) {
+            if (now != null) {
+                val frac = ((clock - now.startMs).toFloat() / (now.endMs - now.startMs).coerceAtLeast(1)).coerceIn(0f, 1f)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(hhmm(now.startMs), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(10.dp))
+                    tv.enktel.app.ui.ds.EnkProgress(frac, Modifier.weight(1f))
+                    Spacer(Modifier.width(10.dp))
+                    Text(hhmm(now.endMs), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(6.dp))
+                val minsLeft = ((now.endMs - clock) / 60_000).coerceAtLeast(0)
+                Text(
+                    buildString {
+                        append("$minsLeft min left")
+                        if (next != null) append("  ·  Next at ${hhmm(next.startMs)}: ${next.title}")
+                    },
+                    color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(14.dp))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                tv.enktel.app.ui.ds.PlayerAction(Icons.AutoMirrored.Rounded.List, "Channels", onChannels)
+                tv.enktel.app.ui.ds.PlayerAction(Icons.Rounded.CalendarMonth, "Guide", onGuide)
+                tv.enktel.app.ui.ds.PlayerAction(
+                    if (recording) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,
+                    if (recording) "Stop" else "Record", onRecord,
+                    active = recording, activeColor = EnktelLive,
+                )
+                tv.enktel.app.ui.ds.PlayerAction(
+                    if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    "Favourite", onFavourite, active = isFav,
+                )
+                tv.enktel.app.ui.ds.PlayerAction(Icons.Rounded.ClosedCaption, "Sound & subs", onTracks)
+                tv.enktel.app.ui.ds.PlayerAction(Icons.Rounded.MoreHoriz, "More", onMore)
+            }
         }
     }
 }

@@ -224,6 +224,8 @@ val SECTION_TABS: Map<String, List<TvNavItem>> = mapOf(
         TvNavItem("catchup", "Catch-up", Icons.Rounded.History, "catchup"),
     ),
     "vod" to listOf(
+        TvNavItem("movies", "Movies", Icons.Rounded.Movie, "movies"),
+        TvNavItem("series", "Series", Icons.Rounded.Theaters, "series"),
         TvNavItem("discover", "Platforms", Icons.Rounded.Apps, "discover"),
         TvNavItem("comingSoon", "Coming soon", Icons.Rounded.NewReleases, "comingSoon"),
     ),

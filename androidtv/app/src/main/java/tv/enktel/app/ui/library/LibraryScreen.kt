@@ -232,7 +232,7 @@ private data class Shortcut(
 
 @Composable
 private fun ShortcutTile(s: Shortcut, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(16.dp)
     Surface(
         onClick = onClick,
         modifier = modifier.tapClick(onClick),

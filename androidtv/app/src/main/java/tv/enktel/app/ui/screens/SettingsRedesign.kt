@@ -244,7 +244,7 @@ private fun PageTitle(name: String) {
 /** A page in the left-hand list on a television or tablet. */
 @Composable
 private fun SettingsNavEntry(c: SettingsCategory, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().tapClick(onClick),
@@ -291,7 +291,7 @@ private fun AccountSummaryRow(graph: AppGraph, onClick: () -> Unit) {
     val activeId by graph.settings.activeProfileId.collectAsStateWithLifecycle(initialValue = 0L)
     val p = profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull() ?: return
     val daysLeft = if (p.expiresAt > 0) ((p.expiresAt - System.currentTimeMillis()) / 86_400_000L).toInt() else -1
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(16.dp)
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().tapClick(onClick),

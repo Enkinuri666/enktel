@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.runtime.Composable
@@ -162,8 +163,6 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
     // who walked away mid-film does not want to re-discover; they want the
     // row they left. Comes from the same shared Flow Home uses, so a resume
     // written there shows up here instantly.
-    val continueWatching by remember(p.id) { graph.content.continueWatching(p.id) }
-        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     val shape = rememberScreenShape()
     val padHoriz = shape.padH
@@ -200,7 +199,7 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
         ) {
             item {
                 DiscoverHeader(
-                    isMobile = isMobile,
+                    nav = nav,
                     padHoriz = padHoriz,
                     platformCount = plan.platforms.size,
                     titleCount = plan.totalTitles,
@@ -212,52 +211,14 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
                 )
             }
 
-            // Continue Watching — one rail of the unfinished films and
-            // episodes, taken straight from the user flow so Home and
-            // Discover never disagree about where the viewer is up to.
-            if (continueWatching.isNotEmpty()) {
-                item {
-                    SectionHeader(
-                        title = "Continue Watching",
-                        note = "pick up where you left off",
-                        modifier = Modifier.fillMaxWidth().padding(start = padHoriz, end = padHoriz, top = 10.dp, bottom = 4.dp),
-                    )
-                }
-                item {
-                    LazyRow(
-                        Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = padHoriz),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(continueWatching, key = { it.key }) { cw ->
-                            val frac = tv.enktel.app.data.repo.ResumePolicy
-                                .percent(cw.positionMs, cw.durationMs)
-                                ?.let { it / 100f } ?: 0f
-                            PosterCard(
-                                title = cw.name, imageUrl = cw.poster,
-                                subtitle = "Resume",
-                                wide = true, progress = frac,
-                                onClick = {
-                                    nav.navigate(
-                                        tv.enktel.app.vodPlayerRoute(
-                                            cw.url, cw.name, cw.key, poster = cw.poster,
-                                            seriesId = cw.seriesId,
-                                            episodeId = if (cw.seriesId != 0L) cw.refId else 0L,
-                                            seriesName = cw.seriesName,
-                                        ),
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
+            // EnkTel 2: no Continue watching rail here. It is on Home and in
+            // Library, and a third copy on the page meant for browsing by
+            // service was one of the repeats the redesign set out to remove.
             // Mood chip row — single-word genre filter. "All" clears it.
             item {
                 Spacer(Modifier.height(4.dp))
                 SectionHeader(
-                    title = "What are you in the mood for?",
+                    title = "By mood",
                     modifier = Modifier.fillMaxWidth().padding(start = padHoriz, end = padHoriz, bottom = 2.dp),
                 )
             }
@@ -277,36 +238,8 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
                 }
             }
 
-            // "New this week" — cross-platform freshness, so the viewer sees
-            // what the catalogue added in the last week before diving into any
-            // particular service.
-            if (filtered.freshThisWeek.isNotEmpty()) {
-                item {
-                    SectionHeader(
-                        title = "New this week",
-                        note = "across every service",
-                        icon = Icons.Rounded.Whatshot,
-                        modifier = Modifier.fillMaxWidth().padding(start = padHoriz, end = padHoriz, top = 10.dp, bottom = 4.dp),
-                    )
-                }
-                item {
-                    LazyRow(
-                        Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = padHoriz),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(filtered.freshThisWeek, key = { it.listKey }) { pick ->
-                            PosterCard(
-                                title = pick.name, imageUrl = pick.poster,
-                                onClick = {
-                                    nav.navigate(if (pick.isSeries) "seriesDetails/${pick.key}" else "movie/${pick.key}")
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
+            // "New this week" used to sit here too. Home's "New films" and
+            // "New series" rails carry the same titles, so it went.
             // One row per platform the line actually carries, in order of how
             // many titles the user has from that service. A platform with
             // nothing in it after the mood filter is skipped; the row would
@@ -366,7 +299,7 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
             // filter narrowed the whole screen to nothing. Give the viewer the
             // button to put it back rather than leaving them staring at a
             // blank page.
-            if (filtered.platforms.isEmpty() && filtered.freshThisWeek.isEmpty()) {
+            if (filtered.platforms.isEmpty()) {
                 item {
                     EmptyState(
                         padHoriz = padHoriz,
@@ -384,44 +317,38 @@ fun DiscoverScreen(graph: AppGraph, nav: NavHostController) {
 
 @Composable
 private fun DiscoverHeader(
-    isMobile: Boolean,
+    nav: NavHostController,
     padHoriz: androidx.compose.ui.unit.Dp,
     platformCount: Int,
     titleCount: Int,
     onSurprise: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = padHoriz),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                "Discover",
-                color = EnktelText,
-                fontSize = if (isMobile) 24.sp else 30.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-0.4).sp,
-            )
-            if (platformCount > 0) {
-                Text(
-                    "Across $platformCount services  ·  $titleCount titles on your line",
-                    color = EnktelTextDim, style = EnktelType.subtitle,
-                )
+    Column(Modifier.fillMaxWidth().padding(horizontal = padHoriz)) {
+        tv.enktel.app.ui.ds.EnkTopBar(
+            title = "Platforms",
+            subtitle = if (platformCount > 0) {
+                "$platformCount services · %,d titles".format(titleCount)
             } else {
-                Text(
-                    "Finding something to watch, in one place.",
-                    color = EnktelTextDim, style = EnktelType.subtitle,
+                "Films and series grouped by the service they come from"
+            },
+            actions = {
+                if (titleCount > 0) {
+                    FocusButton(
+                        "Surprise me",
+                        icon = Icons.Rounded.Shuffle,
+                        onClick = onSurprise,
+                    )
+                }
+                tv.enktel.app.ui.ds.EnkIconButton(
+                    Icons.Rounded.Settings,
+                    contentDescription = "Settings",
+                    onClick = { nav.navigate("settings") { launchSingleTop = true } },
                 )
-            }
-        }
-        if (titleCount > 0) {
-            FocusButton(
-                "Surprise me",
-                icon = Icons.Rounded.Shuffle,
-                accent = true,
-                onClick = onSurprise,
-            )
-        }
+            },
+        )
+        Spacer(Modifier.height(12.dp))
+        tv.enktel.app.ui.ds.SectionTabs("vod", "discover", nav)
+        Spacer(Modifier.height(6.dp))
     }
 }
 

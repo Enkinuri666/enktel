@@ -1010,6 +1010,88 @@ fun VodPlayerScreen(
             val isMobile = tv.enktel.app.BuildConfig.FLAVOR == "mobile"
             val hPad = if (isMobile) 20.dp else 48.dp
             val vPad = if (isMobile) 18.dp else 24.dp
+            val shareScope = androidx.compose.runtime.rememberCoroutineScope()
+            val discordUrl by graph.settings.discordWebhook.collectAsStateWithLifecycle(initialValue = "")
+            val voiceChan by graph.settings.discordVoiceChannel.collectAsStateWithLifecycle(initialValue = "")
+            val hudToaster = tv.enktel.app.ui.components.LocalToaster.current
+            // EnkTel 2: the title and the casting buttons at the top, out of
+            // the way of the timeline, on a fade rather than a slab.
+            Row(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
+                    .padding(start = hPad, end = hPad - 8.dp, top = vPad, bottom = 28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title, color = Color.White,
+                    fontSize = if (isMobile) 17.sp else 22.sp, fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (discordUrl.isNotBlank()) {
+                    tv.enktel.app.ui.ds.EnkIconButton(
+                        androidx.compose.material.icons.Icons.Rounded.Headphones,
+                        contentDescription = "Share to ${voiceChan.ifBlank { "Discord" }}",
+                        onClick = {
+                            graph.discord.share(
+                                shareScope,
+                                tv.enktel.app.data.net.DiscordAnnouncer.Kind.Vod(
+                                    title = title, year = 0, poster = "", genre = "",
+                                ),
+                            )
+                            hudToaster.success("Shared to Discord")
+                            controlsTick++
+                        },
+                        size = 40.dp, tint = Color.White, container = Color.Transparent,
+                    )
+                }
+                tv.enktel.app.ui.ds.EnkIconButton(
+                    androidx.compose.material.icons.Icons.Rounded.Cast,
+                    contentDescription = "Cast to a TV",
+                    onClick = { tv.enktel.app.player.CastToTv.open(context) },
+                    size = 40.dp, tint = Color.White, container = Color.Transparent,
+                )
+                tv.enktel.app.ui.ds.EnkIconButton(
+                    androidx.compose.material.icons.Icons.Rounded.PictureInPictureAlt,
+                    contentDescription = "Picture in picture",
+                    onClick = { (context as? android.app.Activity)?.let { tv.enktel.app.player.PictureInPicture.enter(it) } },
+                    size = 40.dp, tint = Color.White, container = Color.Transparent,
+                )
+            }
+            // On a phone the three transport buttons sit in the middle of the
+            // picture, where the thumb already is, the way every video app on
+            // the phone does it. A remote keeps them in the bottom row.
+            if (isMobile) {
+                Row(
+                    Modifier.align(Alignment.Center),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(36.dp),
+                ) {
+                    tv.enktel.app.ui.ds.EnkIconButton(
+                        androidx.compose.material.icons.Icons.Rounded.Replay10,
+                        contentDescription = "Back 10 seconds",
+                        onClick = { seekBy(-10_000) },
+                        size = 52.dp, tint = Color.White, container = Color.Black.copy(alpha = 0.35f),
+                    )
+                    tv.enktel.app.ui.ds.EnkIconButton(
+                        if (playing) androidx.compose.material.icons.Icons.Rounded.Pause else androidx.compose.material.icons.Icons.Rounded.PlayArrow,
+                        contentDescription = if (playing) "Pause" else "Play",
+                        onClick = {
+                            if (engine.player.isPlaying) engine.player.pause() else engine.player.play()
+                            controlsTick++
+                        },
+                        size = 72.dp, tint = Color.Black, container = Color.White,
+                    )
+                    tv.enktel.app.ui.ds.EnkIconButton(
+                        androidx.compose.material.icons.Icons.Rounded.Forward30,
+                        contentDescription = "Forward 30 seconds",
+                        onClick = { seekBy(30_000) },
+                        size = 52.dp, tint = Color.White, container = Color.Black.copy(alpha = 0.35f),
+                    )
+                }
+            }
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -1017,8 +1099,6 @@ fun VodPlayerScreen(
                     .cinematicScrim(maxAlpha = 0.95f)
                     .padding(horizontal = hPad, vertical = vPad),
             ) {
-                Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Spacer(Modifier.height(12.dp))
                 // v1.32.0 — the scrubber used to be gated on `durationMs > 0`,
                 // so VOD streams whose HLS manifest hadn't declared a duration
                 // yet (Xtream catch-up, live episode chunks, unended playlists)
@@ -1142,80 +1222,102 @@ fun VodPlayerScreen(
                         )
                     }
                 }
-                // v1.26.0 — hoist Discord state above the LazyRow. LazyListScope's
-                // `item {}` builder isn't @Composable, so remember* / collectAsState
-                // calls have to happen in the parent composable and be captured.
-                val shareScope = androidx.compose.runtime.rememberCoroutineScope()
-                val discordUrl by graph.settings.discordWebhook.collectAsStateWithLifecycle(initialValue = "")
-                val voiceChan by graph.settings.discordVoiceChannel.collectAsStateWithLifecycle(initialValue = "Richard's Hangout")
-                val hudToaster = tv.enktel.app.ui.components.LocalToaster.current
+                // The controls, as named round buttons. Was a row of up to
+                // fourteen text buttons that scrolled sideways on a phone.
+                // Cast, picture-in-picture and Discord moved to the top bar;
+                // on a phone, play, back and forward moved to the middle.
                 androidx.compose.foundation.lazy.LazyRow(
-                    modifier = Modifier.focusRequester(controlsFocus).tvRailFocus(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth().focusRequester(controlsFocus).tvRailFocus(),
+                    horizontalArrangement = Arrangement.spacedBy(if (isMobile) 6.dp else 14.dp),
                 ) {
-                    item {
-                        FocusButton(if (playing) "⏸  Pause" else "▶  Play", accent = true, onClick = {
-                            if (engine.player.isPlaying) engine.player.pause() else engine.player.play()
-                            controlsTick++
-                        })
+                    if (!isMobile) {
+                        item {
+                            tv.enktel.app.ui.ds.PlayerAction(
+                                if (playing) androidx.compose.material.icons.Icons.Rounded.Pause else androidx.compose.material.icons.Icons.Rounded.PlayArrow,
+                                if (playing) "Pause" else "Play",
+                                onClick = {
+                                    if (engine.player.isPlaying) engine.player.pause() else engine.player.play()
+                                    controlsTick++
+                                },
+                                active = true,
+                            )
+                        }
+                        item {
+                            tv.enktel.app.ui.ds.PlayerAction(
+                                androidx.compose.material.icons.Icons.Rounded.Replay10, "Back 10s",
+                                onClick = { seekBy(-10_000) },
+                            )
+                        }
+                        item {
+                            tv.enktel.app.ui.ds.PlayerAction(
+                                androidx.compose.material.icons.Icons.Rounded.Forward30, "Ahead 30s",
+                                onClick = { seekBy(30_000) },
+                            )
+                        }
                     }
                     // Reachable with a remote, unlike the resumed-from chip,
                     // which is a touch affordance. Only offered while the
                     // resume point is still where you'd want to undo it from.
                     if (resumedFromMs > 0 && positionMs < resumedFromMs + 20_000) {
-                        item { FocusButton("⟲ Start over", accent = true, onClick = { seekTo(0) }) }
+                        item {
+                            tv.enktel.app.ui.ds.PlayerAction(
+                                androidx.compose.material.icons.Icons.Rounded.RestartAlt, "Start over",
+                                onClick = { seekTo(0) }, active = true,
+                            )
+                        }
                     }
-                    item { FocusButton("−10s", onClick = { seekBy(-10_000) }) }
-                    item { FocusButton("+30s", onClick = { seekBy(30_000) }) }
-                    item { FocusButton("Quality", onClick = { trackMenu = "video" }) }
-                    item { FocusButton("Audio", onClick = { trackMenu = "audio" }) }
-                    item { FocusButton("Subs", onClick = { trackMenu = "subs" }) }
                     item {
-                        FocusButton(if (showStats) "Hide stats" else "Stats", accent = showStats, onClick = {
-                            showStats = !showStats
-                            VodStatsToggle.on = showStats
-                            controlsTick++
-                        })
+                        tv.enktel.app.ui.ds.PlayerAction(
+                            androidx.compose.material.icons.Icons.Rounded.ClosedCaption, "Subtitles",
+                            onClick = { trackMenu = "subs" },
+                        )
+                    }
+                    item {
+                        tv.enktel.app.ui.ds.PlayerAction(
+                            androidx.compose.material.icons.automirrored.Rounded.VolumeUp, "Audio",
+                            onClick = { trackMenu = "audio" },
+                        )
+                    }
+                    item {
+                        tv.enktel.app.ui.ds.PlayerAction(
+                            androidx.compose.material.icons.Icons.Rounded.HighQuality, "Quality",
+                            onClick = { trackMenu = "video" },
+                        )
                     }
                     if (!isLive) {
                         item {
-                            FocusButton("Speed ${tv.enktel.app.player.PlaybackSpeeds.label(speed)}", onClick = {
-                                speed = tv.enktel.app.player.PlaybackSpeeds.next(speed)
-                                engine.player.setPlaybackSpeed(speed)
-                                controlsTick++
-                            })
+                            tv.enktel.app.ui.ds.PlayerAction(
+                                androidx.compose.material.icons.Icons.Rounded.Speed,
+                                tv.enktel.app.player.PlaybackSpeeds.label(speed),
+                                onClick = {
+                                    speed = tv.enktel.app.player.PlaybackSpeeds.next(speed)
+                                    engine.player.setPlaybackSpeed(speed)
+                                    controlsTick++
+                                },
+                                active = speed != 1f,
+                            )
                         }
                     }
                     item {
-                        FocusButton("Aspect", onClick = {
-                            aspect = aspect.next()
-                            toaster.info("Aspect: ${aspect.label}")
-                            controlsTick++
-                        })
-                    }
-                    item {
-                        FocusButton("⧉ PiP", onClick = {
-                            (context as? android.app.Activity)?.let { tv.enktel.app.player.PictureInPicture.enter(it) }
-                        })
-                    }
-                    item {
-                        FocusButton("Cast", icon = androidx.compose.material.icons.Icons.Rounded.Cast, onClick = {
-                            tv.enktel.app.player.CastToTv.open(context)
-                        })
-                    }
-                    if (discordUrl.isNotBlank()) {
-                        item {
-                            FocusButton("🎧 Share to $voiceChan", onClick = {
-                                graph.discord.share(
-                                    shareScope,
-                                    tv.enktel.app.data.net.DiscordAnnouncer.Kind.Vod(
-                                        title = title, year = 0, poster = "", genre = "",
-                                    ),
-                                )
-                                hudToaster.success("Shared to Discord")
+                        tv.enktel.app.ui.ds.PlayerAction(
+                            androidx.compose.material.icons.Icons.Rounded.AspectRatio, "Fit",
+                            onClick = {
+                                aspect = aspect.next()
+                                toaster.info("Picture: ${aspect.label}")
                                 controlsTick++
-                            })
-                        }
+                            },
+                        )
+                    }
+                    item {
+                        tv.enktel.app.ui.ds.PlayerAction(
+                            androidx.compose.material.icons.Icons.Rounded.Insights, "Stats",
+                            onClick = {
+                                showStats = !showStats
+                                VodStatsToggle.on = showStats
+                                controlsTick++
+                            },
+                            active = showStats,
+                        )
                     }
                 }
             }

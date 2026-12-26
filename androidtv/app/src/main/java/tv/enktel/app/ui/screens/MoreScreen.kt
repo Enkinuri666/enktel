@@ -60,7 +60,7 @@ import tv.enktel.app.ui.theme.EnktelTextDim
  */
 @Composable
 fun MoreScreen(onSelect: (String) -> Unit) {
-    val items = remember { tv.enktel.app.ui.components.SECTION_TABS.values.flatten() }
+    val items = remember { tv.enktel.app.ui.components.SECTION_TABS.values.flatten().distinctBy { it.route } }
     val t = LocalStrings.current
     // 48dp is a television's overscan gutter. On a 411dp handset it eats a
     // quarter of the width, so the tiles came out narrow enough to wrap their

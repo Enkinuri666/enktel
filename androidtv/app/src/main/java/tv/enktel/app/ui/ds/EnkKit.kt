@@ -348,7 +348,7 @@ private fun SettingsRowFrame(
 private fun RowLeading(icon: ImageVector?, iconTint: Color) {
     if (icon == null) return
     Box(
-        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(iconTint.copy(alpha = 0.16f)),
+        Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).background(iconTint.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(19.dp))
