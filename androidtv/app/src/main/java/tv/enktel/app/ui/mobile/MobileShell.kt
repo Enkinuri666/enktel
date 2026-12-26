@@ -541,12 +541,11 @@ private fun MoreSheet(nav: NavHostController, onDismiss: () -> Unit) {
             // Search leads. It came off the bar to make room for Movies and
             // Series, and a thing people reach for often belongs at the top
             // of the sheet rather than in the middle of it.
-            val order = listOf(
-                "search", "discover", "comingSoon", "guide", "catchup", "watchlist",
-                "lists", "downloads", "recordings", "settings",
-            )
-            val entries = order.mapNotNull { route ->
-                tv.enktel.app.ui.components.FULL_ITEMS.firstOrNull { it.route == route }
+            //
+            // The list is derived (see phoneMoreItems) so every destination the
+            // bar leaves out is here, Media Hub included.
+            val entries = remember {
+                tv.enktel.app.ui.components.phoneMoreItems(MOBILE_TABS.map { it.route }.toSet())
             }
             // Landscape phones have ~180dp of sheet height after the status bar
             // and handle — not enough for ten rows. Wrap in a weighted scroll

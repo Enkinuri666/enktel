@@ -248,6 +248,30 @@ fun hiddenInSimpleMenu(): List<TvNavItem> {
     return FULL_ITEMS.filterNot { it.id in shown }
 }
 
+/**
+ * The phone's More sheet, in the order it lists them.
+ *
+ * Media Hub was on the television's rail and nowhere on a phone: the sheet
+ * had its own hand-written list of routes, and a destination added to
+ * [FULL_ITEMS] after that list was written never reached it. The preferred
+ * order is kept here, and [phoneMoreItems] adds anything else the bar leaves
+ * out, so the next new destination cannot go missing the same way.
+ */
+val PHONE_MORE_ORDER = listOf(
+    "search", "discover", "comingSoon", "guide", "mediaHub", "catchup", "watchlist",
+    "lists", "downloads", "recordings", "settings",
+)
+
+/**
+ * Everything in [FULL_ITEMS] that is not on the phone's bottom bar
+ * ([barRoutes]), in [PHONE_MORE_ORDER] first and then in rail order.
+ */
+fun phoneMoreItems(barRoutes: Set<String>): List<TvNavItem> {
+    val preferred = PHONE_MORE_ORDER.mapNotNull { route -> FULL_ITEMS.firstOrNull { it.route == route } }
+    val rest = FULL_ITEMS.filter { it !in preferred }
+    return (preferred + rest).filter { it.route !in barRoutes }
+}
+
 @Composable
 fun TvNavShell(
     currentRoute: String?,
