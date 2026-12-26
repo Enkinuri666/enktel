@@ -151,397 +151,157 @@ internal fun contrastWith(a: Color, b: Color): Double {
     return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
 }
 
-/**
- * v1.84.0 — **"Aurora"**, the new flagship and the default for fresh installs.
- *
- * This is the face of the redesign: where every earlier default settled on one
- * flat accent against the dark, Aurora is built around a three-stop spectrum —
- * azure → indigo → magenta — carried in [brandGradient] and painted across the
- * splash, the focused primary control, the nav rail and the hero scrim. One
- * sweep, everywhere, so the app reads as a single designed thing rather than a
- * dark page with a highlight colour.
- *
- * The base is a near-black with a faint indigo cast (`#060814`), not pure
- * black. That is a deliberate step away from EnkTel Neon's true-black OLED
- * brief: a hair of blue in the ink is what lets the violet surfaces above it
- * read as *tinted deep* rather than as grey boxes on an off panel, and it is
- * what makes the magenta end of the gradient look like it belongs to the same
- * world as the azure end. The surface ramp (`#0F1528` → `#1B2440`) carries the
- * same cast upward.
- *
- * The accent is an electric periwinkle-indigo (`#5E8BFF`), chosen over the old
- * cyan precisely so the new default cannot be mistaken for the old one at a
- * glance. It clears 6.28:1 on the base — comfortably findable as a focus ring
- * at sofa distance — and its hue sits 126° from the rose alert, far past the
- * 40° the focus/live collision rule demands. The violet secondary (`#C56BFF`)
- * is the gradient's far stop, so [brandGradientOrDefault] and the hand-tuned
- * sweep stay in the same family.
- *
- * Every value here is pinned by PaletteContrastTest; the numbers above were
- * computed against its floors before the colours were chosen, not after.
- */
-private val PaletteAurora = EnktelPalette(
-    id = "aurora", label = "Aurora (Spectrum)",
-    bg = Color(0xFF060814), surface = Color(0xFF0F1528), surfaceHigh = Color(0xFF1B2440),
-    text = Color(0xFFF4F7FF), textDim = Color(0xFF9AA7CC),
-    primary = Color(0xFF5E8BFF), primaryDeep = Color(0xFF2E5BE0), secondary = Color(0xFFC56BFF),
-    live = Color(0xFFFF4D6D), ok = Color(0xFF2CE6B0), border = Color(0xFF26324F),
-    // Wide, confident focus treatment: the periwinkle glow bleeding into the
-    // indigo-black base is the same "the halo is free on a dark panel" logic
-    // Neon used, and it ties the focused card into the gradient world.
-    focusRingWidth = 4.dp, focusGlowRadius = 20.dp, focusGlowAlpha = 0.5f, focusScale = 1.06f,
-    textFaint = Color(0xFF5E6E96),
-    brandGradient = listOf(Color(0xFF3AA0FF), Color(0xFF7B6BFF), Color(0xFFC56BFF)),
-)
-
-/**
- * v1.84.0 — **"Sunset"**, the warm half of the new identity.
- *
- * Aurora's cool counterpart and the bold alternative in the picker: a
- * magenta → coral → gold sweep over a deep plum-black (`#0D0710`). Where a warm
- * theme usually trips is the alert colour — a red LIVE badge vanishes into a
- * warm accent and collapses entirely under red-green colour blindness — so
- * `live` is a cyan (`#22D3EE`) sitting 147° from the magenta accent, the same
- * move Crimson Wolf makes for the same reason. The surface ramp is tinted a few
- * points toward magenta so the warmth reads as the theme's own rather than as
- * an accent pasted onto neutral greys.
- */
-private val PaletteSunset = EnktelPalette(
-    id = "sunset", label = "Sunset (Warm)",
-    bg = Color(0xFF0D0710), surface = Color(0xFF1B0F1A), surfaceHigh = Color(0xFF281626),
-    text = Color(0xFFFDF2F8), textDim = Color(0xFFC6A3B4),
-    primary = Color(0xFFFF5DA2), primaryDeep = Color(0xFFC42E72), secondary = Color(0xFFFF8A4D),
-    live = Color(0xFF22D3EE), ok = Color(0xFF3DD68C), border = Color(0xFF3A2233),
-    focusRingWidth = 4.dp, focusGlowRadius = 18.dp, focusGlowAlpha = 0.45f, focusScale = 1.06f,
-    textFaint = Color(0xFF8A6577),
-    brandGradient = listOf(Color(0xFFFF5DA2), Color(0xFFFF8A4D), Color(0xFFFFC24D)),
-)
-
-/**
- * v1.35.0 — "Deep Space" theme, and the new default for fresh installs.
- *
- * Implements the Deep Space & Neon Accent token set:
- *   Surface L0  #0B0E14   Surface L1 #121824   Surface L2 #1A2332
- *   Border      #2A364F   Primary    #00F0FF   Secondary  #7B2CBF
- *   Success     #10B981   Alert      #EF4444
- *   Text        #F8FAFC / #94A3B8 / #64748B
- *
- * Two deliberate mappings, because the token list and this app's palette
- * model don't line up one-to-one:
- *
- *  - **`live` is bound to the alert red (#EF4444), not the cyan primary.**
- *    `live` paints LIVE badges, stream-error banners and the "server
- *    offline" state. The spec assigns #EF4444 to exactly that role, and
- *    binding it to the cyan accent instead would make a dead stream and a
- *    focused poster the same colour — the one pair that must never collide.
- *  - **The cyan primary doubles as the focus ring**, which is what makes
- *    the 2 dp / 12 px-glow focus spec render as specified without any
- *    per-component overrides.
- *
- * Focus geometry: 12 dp glow at 35 % alpha and a 1.05× lift over 150 ms per
- * the brief, but the ring stays at v1.30.0's 4 dp — the brief's 2 dp did not
- * survive contact with an actual TV at viewing distance. See the note on
- * [EnktelPalette.focusRingWidth].
- */
-private val PaletteDeepSpace = EnktelPalette(
-    id = "deep_space", label = "Deep Space (Neon)",
-    bg = Color(0xFF0B0E14), surface = Color(0xFF121824), surfaceHigh = Color(0xFF1A2332),
-    text = Color(0xFFF8FAFC), textDim = Color(0xFF94A3B8),
-    primary = Color(0xFF00F0FF), primaryDeep = Color(0xFF00A8B5), secondary = Color(0xFF7B2CBF),
-    live = Color(0xFFEF4444), ok = Color(0xFF10B981), border = Color(0xFF2A364F),
-    // Ring back to 4 dp after checking it on a real panel: the brief's 2 dp
-    // was too thin to read from the couch, which is exactly why v1.30.0
-    // widened it in the first place. Glow radius and scale stay at the Deep
-    // Space values — it was the outline that was hard to see, not the lift.
-    focusRingWidth = 4.dp, focusGlowRadius = 12.dp, focusGlowAlpha = 0.35f, focusScale = 1.05f,
-    textFaint = Color(0xFF64748B),
-)
-
-/**
- * v1.46.0 — "EnkTel Neon", the OLED-native default.
- *
- * ## True black, and what that actually costs
- *
- * The background is `#000000`. On an OLED panel that is not a colour, it is
- * the pixel switched off: no backlight bleed behind the poster art, infinite
- * contrast against it, and measurably less power drawn on a screen that is
- * mostly background. That is the whole reason for this palette; every other
- * choice here follows from it.
- *
- * Two consequences worth writing down, because they are what makes a naive
- * "just set the background to black" theme look wrong on real hardware:
- *
- *  - **The first surface above black cannot be nearly black.** OLED panels
- *    are badly non-linear at the bottom of their range, and several crush
- *    everything under roughly 4 % luminance into the same off state — so a
- *    `#080A0F` card on a `#000000` page renders as *no card at all*, and the
- *    layout loses its structure entirely. [surface] sits at `#0C111C`, high
- *    enough to survive that crush on the panels that do it while still
- *    reading as black in a dark room.
- *  - **Pure white body text on pure black smears** on OLED during scroll,
- *    because the pixel transition from fully off is the slowest one the panel
- *    makes. [text] is `#F2F6FF` rather than `#FFFFFF` — imperceptible as a
- *    colour, visibly cleaner in motion on a scrolling rail.
- *
- * ## The neon
- *
- * Accents are the EnkTel brand blue pushed to the top of sRGB rather than a
- * different hue: `#3B9DFF` becomes `#29B6FF`. Against true black a saturated
- * accent reads as emissive without any glow effect doing the work, which is
- * what "neon" means on a self-lit panel. The violet secondary and mint
- * success sit at the same saturation so no one accent dominates.
- *
- * Focus keeps a 4 dp ring — the same lesson Deep Space learned, that a 2 dp
- * outline does not survive a 10-foot viewing distance — but carries a wider,
- * stronger glow than any other palette, because a glow bleeding into true
- * black is the one place the effect is genuinely free.
- */
-private val PaletteEnktelNeon = EnktelPalette(
-    id = "enktel_neon", label = "EnkTel Neon (OLED)",
-    bg = Color(0xFF000000),
-    surface = Color(0xFF0C111C),
-    surfaceHigh = Color(0xFF161E30),
-    text = Color(0xFFF2F6FF), textDim = Color(0xFF8FA2C0),
-    primary = Color(0xFF29B6FF), primaryDeep = Color(0xFF0A72D0), secondary = Color(0xFFB14DFF),
-    live = Color(0xFFFF3B5C), ok = Color(0xFF00E5A0), border = Color(0xFF1E2A44),
-    focusRingWidth = 4.dp, focusGlowRadius = 22.dp, focusGlowAlpha = 0.55f, focusScale = 1.06f,
-    textFaint = Color(0xFF5A6B87),
-)
-
-/**
- * v1.27.0 — "Cinematic" theme. Midnight Charcoal base with Electric
- * Indigo D-Pad focus and Cyber Cyan live/quality accents. Colour tokens
- * from the TV brief; sits alongside Obsidian as the new default premium
- * option for the 10-foot experience.
- *
- * - Base surface: #0B0C10 (Midnight Charcoal — never pure black so poster
- *   art doesn't lose its darkest tones against a #000 backdrop).
- * - Glass surface: sRGB 18,20,29 @ 70 % alpha (drawn via GlassCard).
- * - Focus accent: #5A52FF (Electric Indigo) — the D-Pad focus ring.
- * - Live / quality accent: #00F2FE (Cyber Cyan) — LIVE badge, HDR /
- *   quality indicators, "Now Playing" chip.
- */
-private val PaletteCinematic = EnktelPalette(
-    id = "cinematic", label = "Cinematic (Midnight Pro)",
-    bg = Color(0xFF0B0C10), surface = Color(0xFF12141D), surfaceHigh = Color(0xFF1A1D28),
-    text = Color(0xFFF3F4F8), textDim = Color(0xFF8C94AC),
-    // Indigo lifted from #5A52FF to #8A83FF.
-    //
-    // The original sat at 3.80:1 against this background — the weakest accent
-    // of any palette here by a wide margin, and the one place it could least
-    // afford to be, because [primary] is what draws the D-pad focus ring. A
-    // focus indicator that low in contrast is legible on a monitor at desk
-    // distance and genuinely hard to find on a television across a room, which
-    // is the only distance this app is used at. The lift takes it to 6.30:1
-    // while staying recognisably Electric Indigo; primaryDeep rises with it so
-    // pressed and secondary states keep their relationship.
-    primary = Color(0xFF8A83FF), primaryDeep = Color(0xFF4F47D6), secondary = Color(0xFF00F2FE),
-    // Opaque, like every other palette. This was `0x1AFFFFFF` — white at 10 %
-    // — which is a different kind of value from the structural colours the
-    // other themes use, so a divider composited differently here than
-    // everywhere else depending on what sat behind it.
-    live = Color(0xFF00F2FE), ok = Color(0xFF34D399), border = Color(0xFF262B3A),
-    focusRingWidth = 4.dp, focusGlowRadius = 16.dp, focusGlowAlpha = 0.45f, focusScale = 1.06f,
-    textFaint = Color(0xFF5F677D),
-)
-
-/**
- * Obsidian — the new premium default. Deep near-black backdrop (0x050608)
- * with a slight cool-tinted mid surface (0x0C1017), electric cyan-blue
- * primary (0x38BDF8), plum-purple secondary (0xA855F7). Designed for
- * high-contrast poster art + glass overlays without any of the muddy
- * navy that the old "EnkTel Blue" theme washed the UI in.
- */
-private val PaletteObsidian = EnktelPalette(
-    id = "obsidian", label = "Obsidian (Premium)",
-    bg = Color(0xFF050608), surface = Color(0xFF0C1017), surfaceHigh = Color(0xFF141A26),
-    text = Color(0xFFF1F5FA), textDim = Color(0xFF8B95A8),
-    primary = Color(0xFF38BDF8), primaryDeep = Color(0xFF0284C7), secondary = Color(0xFFA855F7),
-    // Border raised from #1B2436 (1.23:1 against the surface — effectively an
-    // invisible divider) to 1.62:1. Structure you cannot see is structure the
-    // layout does not have, and on a dense grid it is the difference between
-    // rows reading as grouped and reading as floating.
-    live = Color(0xFFF43F5E), ok = Color(0xFF22D3EE), border = Color(0xFF2A3850),
-    focusRingWidth = 4.dp, focusGlowRadius = 16.dp, focusGlowAlpha = 0.42f, focusScale = 1.06f,
-    textFaint = Color(0xFF5C6678),
-)
-private val PaletteEnktelBlue = EnktelPalette(
-    id = "enktel_blue", label = "EnkTel Blue",
-    bg = Color(0xFF0A0E17), surface = Color(0xFF121826), surfaceHigh = Color(0xFF1B2333),
-    text = Color(0xFFEAF0FA), textDim = Color(0xFF93A0B8),
-    primary = Color(0xFF3B9DFF), primaryDeep = Color(0xFF1B6AE5), secondary = Color(0xFF8B5CF6),
-    live = Color(0xFFEF4444), ok = Color(0xFF34D399), border = Color(0xFF2A3550),
-)
 // ---------------------------------------------------------------------------
-// The three accent themes.
+// EnkTel 2 palettes.
 //
-// These were `PaletteEnktelBlue.copy(primary = …, secondary = …)`: the blue
-// theme's navy-tinted greys with one colour swapped. That is why they never
-// felt like separate designs — every surface, border and dim-text value in
-// "Crimson Wolf" was still tuned to sit under a blue accent, so the accent read
-// as applied to the theme rather than as the theme's own.
+// One design, seven colourways. Before EnkTel 2 there were fifteen palettes,
+// and several of them changed the layout as well as the colours (the "solid"
+// and "brandType" switches), so the app looked like a different product
+// depending on which button had been pressed in Appearance. Now every palette
+// draws the same surfaces, the same type and the same layouts; a palette only
+// chooses the accent and how warm or cool the greys sit under it.
 //
-// Each now carries a surface ramp tinted a few points toward its own hue. The
-// shift is small on purpose — these are near-blacks, and pushing the saturation
-// far enough to name the colour is what makes a dark UI look tinted rather than
-// deep. It is enough that a red accent lands on faintly warm greys and a green
-// one on faintly cool greys, which is what stops an accent looking pasted on.
+// Old ids still resolve, through [LEGACY_PALETTE_IDS], so nobody's saved
+// choice lands on a missing theme.
 //
-// Every one also states its own focus geometry rather than inheriting the
-// v1.30.0 defaults, so the ring and glow are tuned to how bright the accent
-// actually is: a luminous amber needs less glow than a deep red to read as
-// equally focused.
+// Every value is pinned by PaletteContrastTest. The numbers were checked
+// against its floors before they were written here.
 // ---------------------------------------------------------------------------
 
-private val PaletteCrimson = EnktelPalette(
-    id = "crimson", label = "Crimson Wolf",
-    bg = Color(0xFF0B0709), surface = Color(0xFF1B1015), surfaceHigh = Color(0xFF26171E),
-    text = Color(0xFFFAF2F4), textDim = Color(0xFFB09AA0),
-    // #FF4D4F was fine on navy and muddy on a warm ground. #FF5A5F is a touch
-    // lighter and warmer: 6.56:1 here, so the focus ring carries at distance.
-    primary = Color(0xFFFF5A5F), primaryDeep = Color(0xFFC42F35), secondary = Color(0xFFFF9E7A),
-    // The one place a red theme has to be careful. `live` paints LIVE badges
-    // and error banners, and on a red accent the obvious choices are all wrong:
-    // red collides with focus outright, and amber — the first thing tried here
-    // — sits 35° away in hue, which is close enough that red-green colour
-    // blindness collapses the two. Cyan is 170° away and survives every common
-    // form of it, which is why Cinematic uses it for exactly this job.
-    live = Color(0xFF22D3EE), ok = Color(0xFF3DD68C), border = Color(0xFF4A2F3B),
-    focusRingWidth = 4.dp, focusGlowRadius = 18.dp, focusGlowAlpha = 0.45f, focusScale = 1.06f,
-    textFaint = Color(0xFF7C6A70),
-)
-
-private val PaletteEmerald = EnktelPalette(
-    id = "emerald", label = "Emerald",
-    bg = Color(0xFF050B09), surface = Color(0xFF0B1512), surfaceHigh = Color(0xFF121E1A),
-    text = Color(0xFFF0FAF5), textDim = Color(0xFF93B0A5),
-    // #10B981 is a mid-tone that reads as a "success" chip rather than as an
-    // interface accent. #2DD4A0 is brighter and slightly cooler — 10.43:1, and
-    // distinguishable from [ok] below, which matters because a green theme
-    // otherwise renders "focused" and "fine" identically.
-    primary = Color(0xFF2DD4A0), primaryDeep = Color(0xFF0E8F68), secondary = Color(0xFF6EE7C4),
-    live = Color(0xFFFF5470), ok = Color(0xFF8CD98C), border = Color(0xFF2A423B),
-    // The brightest accent of the three, so the glow is pulled in: at the
-    // shared 18 dp it haloes rather than reads as a ring.
-    focusRingWidth = 4.dp, focusGlowRadius = 14.dp, focusGlowAlpha = 0.38f, focusScale = 1.06f,
-    textFaint = Color(0xFF64837A),
-)
-
-private val PaletteAmber = EnktelPalette(
-    id = "amber", label = "Amber",
-    bg = Color(0xFF0C0906), surface = Color(0xFF171106), surfaceHigh = Color(0xFF221A0C),
-    text = Color(0xFFFCF6EC), textDim = Color(0xFFB6A588),
-    primary = Color(0xFFFFB020), primaryDeep = Color(0xFFB9760A), secondary = Color(0xFFFFD974),
-    // Rose rather than red. Red is only 39° from this accent — near enough
-    // that a LIVE badge reads as a darker amber rather than as an alert, and
-    // near enough to merge entirely under red-green colour blindness. Rose
-    // clears it by 60°.
-    live = Color(0xFFFF4D8D), ok = Color(0xFF4ADE80), border = Color(0xFF4C3A1C),
-    // The most luminous accent in the app. Least glow of any palette — more
-    // and the focused card looks lit rather than selected.
-    focusRingWidth = 4.dp, focusGlowRadius = 12.dp, focusGlowAlpha = 0.32f, focusScale = 1.06f,
-    textFaint = Color(0xFF7E7059),
-)
-private val PaletteMonochrome = PaletteEnktelBlue.copy(
-    id = "monochrome", label = "Monochrome",
-    bg = Color(0xFF000000), surface = Color(0xFF111111), surfaceHigh = Color(0xFF1F1F1F),
-    text = Color(0xFFF2F2F2), textDim = Color(0xFFA8A8A8),
-    primary = Color(0xFFEAEAEA), primaryDeep = Color(0xFFBDBDBD), secondary = Color(0xFF858585),
-    // A greyscale theme has no accent hue to signal with, so `live` stays the
-    // one coloured thing in it. That is the point rather than an inconsistency:
-    // the only red on screen is unmissable.
-    border = Color(0xFF3A3A3A),
-    // No glow. A white accent glowing on grey is a smudge, not a highlight —
-    // the ring alone does the work here, so it is a step wider.
-    focusRingWidth = 5.dp, focusGlowRadius = 0.dp, focusGlowAlpha = 0f, focusScale = 1.07f,
-    textFaint = Color(0xFF6E6E6E),
-)
-private val PaletteMidnight = PaletteEnktelBlue.copy(
-    id = "midnight", label = "Midnight Purple",
-    bg = Color(0xFF14082A), surface = Color(0xFF1F0F3D), surfaceHigh = Color(0xFF2A164F),
-    text = Color(0xFFF6EFFF), textDim = Color(0xFFB4A0D4),
-    primary = Color(0xFFC4A9FF), primaryDeep = Color(0xFF7C3AED), secondary = Color(0xFFF472B6),
-    live = Color(0xFFFF6B81), ok = Color(0xFF4ADE80), border = Color(0xFF4A2E78),
-    focusRingWidth = 4.dp, focusGlowRadius = 18.dp, focusGlowAlpha = 0.45f, focusScale = 1.06f,
-    textFaint = Color(0xFF7E6B9E),
-)
-private val PaletteHighContrast = PaletteEnktelBlue.copy(
-    id = "high_contrast", label = "High Contrast",
-    bg = Color(0xFF000000), surface = Color(0xFF000000), surfaceHigh = Color(0xFF181818),
-    text = Color(0xFFFFFFFF), textDim = Color(0xFFDDDDDD),
-    primary = Color(0xFFFFEB3B), primaryDeep = Color(0xFFFBC02D), secondary = Color(0xFF00E5FF),
-    live = Color(0xFFFF1744), ok = Color(0xFF00E676), border = Color(0xFF8A8A8A),
-    // This palette exists for people who cannot pick the focused card out of a
-    // subtle one, so it gets the widest ring in the app and no glow at all —
-    // a soft halo is exactly the cue that fails for low vision, and a hard
-    // edge is exactly the one that does not.
-    focusRingWidth = 6.dp, focusGlowRadius = 0.dp, focusGlowAlpha = 0f, focusScale = 1.10f,
-    textFaint = Color(0xFFBBBBBB),
-)
-
 /**
- * v1.89.0 — "Frost", the redesign default.
+ * **Night**, the EnkTel 2 default.
  *
- * Deep teal-navy page, frosted-glass panels and a single electric-cyan accent,
- * as in the 1.89 design mockups. Cyan carries focus and primary actions only;
- * live/alert stays red so the two never read as the same signal. The focus ring
- * is a touch thinner than the 4 dp default because Frost pairs it with a wide,
- * bright glow — together they read better at ten feet than a heavy outline.
+ * A neutral near-black page, solid charcoal surfaces and a soft violet accent
+ * that runs into the brand cyan in [brandGradient] (the wolf logo's ring). The
+ * violet carries focus and the one primary action on a screen; red stays for
+ * LIVE, recording and errors, more than 100° away in hue.
  */
-private val PaletteFrost = EnktelPalette(
-    id = "frost", label = "Frost (Glass)",
-    bg = Color(0xFF0A1317), surface = Color(0xFF14222A), surfaceHigh = Color(0xFF1C2D36),
-    text = Color(0xFFF1F6F8), textDim = Color(0xFF9AAAB3),
-    primary = Color(0xFF19E3F2), primaryDeep = Color(0xFF0BAFC0), secondary = Color(0xFF5EEAD4),
-    live = Color(0xFFE53935), ok = Color(0xFF2DD4BF), border = Color(0xFF2A3B44),
-    focusRingWidth = 3.dp, focusGlowRadius = 22.dp, focusGlowAlpha = 0.55f, focusScale = 1.06f,
-    textFaint = Color(0xFF66777F),
-    brandGradient = listOf(Color(0xFF19E3F2), Color(0xFF22D3EE), Color(0xFF5EEAD4)),
-)
-
-/**
- * **"Broadcast"**, the redesign default after Frost.
- *
- * Calm and content-first: a near-black neutral page, solid panels instead of
- * glass, and one cyan-blue accent taken from the wolf logo's ring. Colour on
- * screen is meant to come from posters, channel logos and live scores rather
- * than from the frame around them, so the surfaces carry no tint of their own
- * and the brand gradient is the accent alone, used only where a sweep is
- * still drawn (splash, hero scrim, the rail's selection stripe).
- *
- * The violet secondary is the logo's "IPTV" badge, kept for the few places
- * that need a second accent. Red is reserved for LIVE, recording and errors,
- * 157° from the accent, so focus and a dead stream can never be confused.
- *
- * Against PaletteContrastTest's floors: text on page 18.3:1, dim text on a
- * card 8.0:1, accent on page 9.9:1, ink on the accent 10.0:1, ink on the
- * alert colour 5.7:1, border on card 1.42:1, card on page 1.09:1.
- */
-private val PaletteBroadcast = EnktelPalette(
-    id = "broadcast", label = "Broadcast",
-    bg = Color(0xFF07090C), surface = Color(0xFF11151B), surfaceHigh = Color(0xFF1A2029),
-    text = Color(0xFFF3F5F8), textDim = Color(0xFFA3ACB9),
-    primary = Color(0xFF2EC4FF), primaryDeep = Color(0xFF1593CC), secondary = Color(0xFF8B7BFF),
-    live = Color(0xFFFF3B4E), ok = Color(0xFF2DD4A3), border = Color(0xFF2A323E),
-    // A clean 3 dp ring with a modest glow and a small lift. With no glass and
-    // no gradients around it, the ring is the brightest edge on the screen, so
-    // it does not need Frost's wide halo to be found from the sofa.
-    focusRingWidth = 3.dp, focusGlowRadius = 16.dp, focusGlowAlpha = 0.45f, focusScale = 1.05f,
-    textFaint = Color(0xFF6B7480),
+private val PaletteNight = EnktelPalette(
+    id = "night", label = "Night",
+    bg = Color(0xFF09090D), surface = Color(0xFF15151C), surfaceHigh = Color(0xFF20202A),
+    text = Color(0xFFF5F5F8), textDim = Color(0xFFA9A9B8),
+    primary = Color(0xFFA796FF), primaryDeep = Color(0xFF7B61FF), secondary = Color(0xFF2ED3F5),
+    live = Color(0xFFFF4D6D), ok = Color(0xFF34D399), border = Color(0xFF33333F),
+    focusRingWidth = 3.dp, focusGlowRadius = 18.dp, focusGlowAlpha = 0.42f, focusScale = 1.05f,
+    textFaint = Color(0xFF71717F),
     warn = Color(0xFFFBBF24),
-    brandGradient = listOf(Color(0xFF2EC4FF), Color(0xFF1593CC)),
+    brandGradient = listOf(Color(0xFF8B6CFF), Color(0xFF5B7CFF), Color(0xFF2ED3F5)),
     solid = true,
     brandType = true,
 )
 
-val ALL_PALETTES = listOf(
-    PaletteBroadcast, PaletteFrost, PaletteAurora, PaletteSunset,
-    PaletteEnktelNeon, PaletteDeepSpace, PaletteCinematic, PaletteObsidian, PaletteEnktelBlue, PaletteCrimson, PaletteEmerald,
-    PaletteAmber, PaletteMidnight, PaletteMonochrome, PaletteHighContrast,
+/** **Ocean**: the old EnkTel cyan-blue, on the EnkTel 2 surfaces. */
+private val PaletteOcean = EnktelPalette(
+    id = "ocean", label = "Ocean",
+    bg = Color(0xFF07090D), surface = Color(0xFF12161D), surfaceHigh = Color(0xFF1B212B),
+    text = Color(0xFFF3F6FA), textDim = Color(0xFFA3ADBB),
+    primary = Color(0xFF38BDF8), primaryDeep = Color(0xFF0284C7), secondary = Color(0xFF818CF8),
+    live = Color(0xFFFF4D6D), ok = Color(0xFF34D399), border = Color(0xFF2C3440),
+    focusRingWidth = 3.dp, focusGlowRadius = 16.dp, focusGlowAlpha = 0.42f, focusScale = 1.05f,
+    textFaint = Color(0xFF6B7482),
+    brandGradient = listOf(Color(0xFF38BDF8), Color(0xFF0284C7)),
+    solid = true,
+    brandType = true,
 )
-fun paletteFor(id: String): EnktelPalette = ALL_PALETTES.firstOrNull { it.id == id } ?: PaletteBroadcast
 
-private val LocalPalette = compositionLocalOf { PaletteBroadcast }
+/**
+ * **Crimson**. A red accent cannot use red for LIVE, so here LIVE is cyan:
+ * 170° away, and it survives every common form of colour blindness.
+ */
+private val PaletteCrimson = EnktelPalette(
+    id = "crimson", label = "Crimson",
+    bg = Color(0xFF0B0809), surface = Color(0xFF1A1214), surfaceHigh = Color(0xFF25191D),
+    text = Color(0xFFFAF3F4), textDim = Color(0xFFB6A2A7),
+    primary = Color(0xFFFF5A5F), primaryDeep = Color(0xFFC42F35), secondary = Color(0xFFFF9E7A),
+    live = Color(0xFF22D3EE), ok = Color(0xFF3DD68C), border = Color(0xFF43303A),
+    focusRingWidth = 3.dp, focusGlowRadius = 18.dp, focusGlowAlpha = 0.45f, focusScale = 1.05f,
+    textFaint = Color(0xFF7C6A70),
+    solid = true,
+    brandType = true,
+)
+
+private val PaletteEmerald = EnktelPalette(
+    id = "emerald", label = "Emerald",
+    bg = Color(0xFF060A09), surface = Color(0xFF111816), surfaceHigh = Color(0xFF1A2420),
+    text = Color(0xFFF0FAF5), textDim = Color(0xFF9CB4AA),
+    primary = Color(0xFF2DD4A0), primaryDeep = Color(0xFF0E8F68), secondary = Color(0xFF6EE7C4),
+    live = Color(0xFFFF5470), ok = Color(0xFF8CD98C), border = Color(0xFF2B403A),
+    focusRingWidth = 3.dp, focusGlowRadius = 14.dp, focusGlowAlpha = 0.38f, focusScale = 1.05f,
+    textFaint = Color(0xFF64837A),
+    solid = true,
+    brandType = true,
+)
+
+/** **Amber**. LIVE is rose here: plain red sits too close to the accent. */
+private val PaletteAmber = EnktelPalette(
+    id = "amber", label = "Amber",
+    bg = Color(0xFF0B0907), surface = Color(0xFF18140D), surfaceHigh = Color(0xFF231D13),
+    text = Color(0xFFFCF6EC), textDim = Color(0xFFB8A78B),
+    primary = Color(0xFFFFB020), primaryDeep = Color(0xFFB9760A), secondary = Color(0xFFFFD974),
+    live = Color(0xFFFF4D8D), ok = Color(0xFF4ADE80), border = Color(0xFF463825),
+    focusRingWidth = 3.dp, focusGlowRadius = 12.dp, focusGlowAlpha = 0.32f, focusScale = 1.05f,
+    textFaint = Color(0xFF7E7059),
+    warn = Color(0xFFFDE68A),
+    solid = true,
+    brandType = true,
+)
+
+/** **Mono**: greyscale, so LIVE is the only colour on screen. No glow; a wider ring. */
+private val PaletteMono = EnktelPalette(
+    id = "monochrome", label = "Mono",
+    bg = Color(0xFF000000), surface = Color(0xFF121212), surfaceHigh = Color(0xFF1F1F1F),
+    text = Color(0xFFF2F2F2), textDim = Color(0xFFA8A8A8),
+    primary = Color(0xFFEAEAEA), primaryDeep = Color(0xFFBDBDBD), secondary = Color(0xFF858585),
+    live = Color(0xFFFF4D6D), ok = Color(0xFF34D399), border = Color(0xFF3A3A3A),
+    focusRingWidth = 4.dp, focusGlowRadius = 0.dp, focusGlowAlpha = 0f, focusScale = 1.06f,
+    textFaint = Color(0xFF6E6E6E),
+    solid = true,
+    brandType = true,
+)
+
+/** **High contrast**, for low vision: pure black, yellow focus, the widest ring and no glow. */
+private val PaletteHighContrast = EnktelPalette(
+    id = "high_contrast", label = "High contrast",
+    bg = Color(0xFF000000), surface = Color(0xFF000000), surfaceHigh = Color(0xFF181818),
+    text = Color(0xFFFFFFFF), textDim = Color(0xFFDDDDDD),
+    primary = Color(0xFFFFEB3B), primaryDeep = Color(0xFFFBC02D), secondary = Color(0xFF00E5FF),
+    live = Color(0xFFFF1744), ok = Color(0xFF00E676), border = Color(0xFF8A8A8A),
+    focusRingWidth = 6.dp, focusGlowRadius = 0.dp, focusGlowAlpha = 0f, focusScale = 1.08f,
+    textFaint = Color(0xFFBBBBBB),
+    warn = Color(0xFFFF9100),
+    solid = true,
+    brandType = true,
+)
+
+/** The default palette id, written by nothing: an absent preference reads as this. */
+const val DEFAULT_PALETTE_ID = "night"
+
+val ALL_PALETTES = listOf(
+    PaletteNight, PaletteOcean, PaletteCrimson, PaletteEmerald, PaletteAmber,
+    PaletteMono, PaletteHighContrast,
+)
+
+/**
+ * Where each retired palette id now lands.
+ *
+ * The id is what is stored in preferences, so a removed palette must map to a
+ * live one rather than silently falling through. The cyan and blue themes go
+ * to Ocean, the purple and multicolour ones to Night, and the rest to their
+ * namesakes.
+ */
+val LEGACY_PALETTE_IDS: Map<String, String> = mapOf(
+    "broadcast" to "night", "frost" to "night", "aurora" to "night", "sunset" to "night",
+    "enktel_neon" to "night", "deep_space" to "night", "cinematic" to "night",
+    "obsidian" to "night", "midnight" to "night",
+    "enktel_blue" to "ocean",
+)
+
+fun paletteFor(id: String): EnktelPalette {
+    val resolved = LEGACY_PALETTE_IDS[id] ?: id
+    return ALL_PALETTES.firstOrNull { it.id == resolved } ?: PaletteNight
+}
+
+private val LocalPalette = compositionLocalOf { PaletteNight }
 /** Alpha multiplier (0-1) for overlay surfaces — dialogs, info bars, panels. */
 val LocalOverlayOpacity = compositionLocalOf { 0.92f }
 
@@ -617,7 +377,7 @@ val EnktelFocusGlow: Color
 
 @Composable
 fun EnktelTheme(
-    themeId: String = "aurora",
+    themeId: String = DEFAULT_PALETTE_ID,
     overlayOpacity: Float = 0.92f,
     textScalePct: Int = 100,
     /**

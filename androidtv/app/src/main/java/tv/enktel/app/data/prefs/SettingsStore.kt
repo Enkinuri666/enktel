@@ -518,7 +518,9 @@ class SettingsStore(private val context: Context) {
     // The Broadcast redesign moves it to "broadcast", the calm solid-surface redesign. Same
     // rule as every change before it: only a viewer who never picked a theme
     // moves; anyone who chose one, Frost included, keeps it.
-    val theme: Flow<String> = context.dataStore.data.map { it[THEME] ?: "broadcast" }
+    // EnkTel 2: the default is "night", and every retired id is mapped to a
+    // live palette by LEGACY_PALETTE_IDS, so a saved choice never dangles.
+    val theme: Flow<String> = context.dataStore.data.map { it[THEME] ?: tv.enktel.app.ui.theme.DEFAULT_PALETTE_ID }
     val uiOpacityPct: Flow<Int> = context.dataStore.data.map { it[UI_OPACITY_PCT] ?: 92 }
     val textScalePct: Flow<Int> = context.dataStore.data.map { it[TEXT_SCALE_PCT] ?: 100 }
     val startOnBoot: Flow<Boolean> = context.dataStore.data.map { it[START_ON_BOOT] ?: false }

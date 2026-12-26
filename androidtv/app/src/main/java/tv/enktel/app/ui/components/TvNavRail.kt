@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.Theaters
 import androidx.compose.runtime.Composable
@@ -171,106 +172,82 @@ private const val FOCUS_HANDOFF_FRAMES = 12
  * stripe) now moves together between the dim, selected and focused states.
  */
 val FULL_ITEMS = listOf(
-    // v1.89 order, as in the redesign: the eight primary destinations first,
-    // in the mockup's order, then everything else.
-    TvNavItem("home", "Discover", Icons.Rounded.Explore, "home"),
-    TvNavItem("live", "Live TV", Icons.Rounded.LiveTv, "channels"),
-    TvNavItem("guide", "EPG", Icons.Rounded.CalendarMonth, "guide"),
-    TvNavItem("sports", "Sports Hub", Icons.Rounded.SportsSoccer, "sports"),
-    TvNavItem("hub", "Media Hub", Icons.Rounded.Hub, "mediaHub"),
-    TvNavItem("movies", "Movies", Icons.Rounded.Movie, "movies"),
-    TvNavItem("series", "Series", Icons.Rounded.Theaters, "series"),
-    TvNavItem("downloads", "Downloads", Icons.Rounded.Download, "downloads"),
-    TvNavItem("settings", "Settings", Icons.Rounded.Settings, "settings"),
-    TvNavItem("discover", "Platforms", Icons.Rounded.Apps, "discover"),
-    TvNavItem("recordings", "Recordings", Icons.AutoMirrored.Rounded.Dvr, "recordings"),
-    TvNavItem("catchup", "Catch-Up", Icons.Rounded.History, "catchup"),
-    TvNavItem("comingSoon", "Coming Soon", Icons.Rounded.NewReleases, "comingSoon"),
-    TvNavItem("watchlist", "Watchlist", Icons.Rounded.BookmarkBorder, "watchlist"),
-    TvNavItem("lists", "My Lists", Icons.AutoMirrored.Rounded.PlaylistPlay, "lists"),
+    // EnkTel 2: one menu, nine entries, the same on every television.
+    //
+    // There were two menus (a "simple" eight and a "full" sixteen) and a
+    // switch between them in Settings, and the full one listed every screen
+    // the app had ever grown: Platforms, Coming Soon, Media Hub, Catch-Up,
+    // Watchlist, My Lists, Downloads, Recordings. Each of those now lives in
+    // the section it belongs to ([SECTION_TABS]): the guide, what's on now and
+    // catch-up are tabs of Live; Platforms and Coming soon sit at the top of
+    // Movies and Series; the viewer's saved things are Library. Search comes
+    // first because someone who knows what they want should not browse for it.
     TvNavItem("search", "Search", Icons.Rounded.Search, "search"),
-)
-
-/**
- * The short menu, and the default.
- *
- * Fourteen destinations is not a menu — it is a list of every screen that
- * exists, in the order they were built. The feedback was that the app is hard
- * to navigate, and a viewer looking for tonight's football had to read past
- * Coming Soon, Watchlist, My Lists, Downloads, Recordings and Catch-Up to find
- * out that Sports was the fourth one up.
- *
- * These six are the ones people open: the four content types, the thing that
- * finds a specific title, and the way out. Search is high because a viewer who
- * knows what they want should not be browsing for it — the single most common
- * complaint after "hard to set up" was "hard to find anything".
- *
- * Everything else lives behind [MORE_ITEM], which is a destination rather than
- * a deletion. Nothing is unreachable, no route is removed, and every deep link
- * still resolves; the difference is only what the rail offers first.
- */
-val SIMPLE_ITEMS = listOf(
-    // v1.89: exactly the eight the redesign puts on the rail, in its order.
-    // "Discover" is the hero home screen (route "home"); the streaming-platform
-    // browser that used to be called Discover is "Platforms", behind More.
-    TvNavItem("home", "Discover", Icons.Rounded.Explore, "home"),
+    TvNavItem("home", "Home", Icons.Rounded.Home, "home"),
     TvNavItem("live", "Live TV", Icons.Rounded.LiveTv, "channels"),
-    TvNavItem("guide", "EPG", Icons.Rounded.CalendarMonth, "guide"),
-    TvNavItem("sports", "Sports Hub", Icons.Rounded.SportsSoccer, "sports"),
+    TvNavItem("guide", "Guide", Icons.Rounded.CalendarMonth, "guide"),
+    TvNavItem("sports", "Sports", Icons.Rounded.SportsSoccer, "sports"),
     TvNavItem("movies", "Movies", Icons.Rounded.Movie, "movies"),
     TvNavItem("series", "Series", Icons.Rounded.Theaters, "series"),
-    TvNavItem("downloads", "Downloads", Icons.Rounded.Download, "downloads"),
+    TvNavItem("library", "Library", Icons.Rounded.VideoLibrary, "library"),
     TvNavItem("settings", "Settings", Icons.Rounded.Settings, "settings"),
 )
 
-/** Where the other eight went. Appended to [SIMPLE_ITEMS] by [navItemsFor]. */
+/** Kept for callers and saved state from before EnkTel 2: the menu no longer has a short form. */
+val SIMPLE_ITEMS = FULL_ITEMS
+
+/** The old More destination. Still a route, for deep links; no longer on any menu. */
 val MORE_ITEM = TvNavItem("more", "More", Icons.Rounded.Apps, "more")
 
 /**
- * The rail's contents for a given preference.
- *
- * One function rather than two lists read at the call site, so "what is in the
- * simple menu" has a single answer and the More screen can render exactly the
- * items the rail left out — see [hiddenInSimpleMenu].
+ * The rail's contents. The "simple menu" preference is no longer read: EnkTel 2
+ * has one menu, short enough not to need a second one.
  */
-fun navItemsFor(simple: Boolean): List<TvNavItem> =
-    if (simple) SIMPLE_ITEMS + MORE_ITEM else FULL_ITEMS
+@Suppress("UNUSED_PARAMETER")
+fun navItemsFor(simple: Boolean): List<TvNavItem> = FULL_ITEMS
+
+/** Nothing is hidden any more; see [SECTION_TABS] for where the old entries went. */
+fun hiddenInSimpleMenu(): List<TvNavItem> = emptyList()
 
 /**
- * What the short menu leaves out, in the order the More screen shows it.
+ * The tabs along the top of a section, by section.
  *
- * Derived by subtraction rather than typed out again: a destination added to
- * [FULL_ITEMS] and forgotten here would be one nobody could reach in the mode
- * that is on by default.
+ * This is where everything that left the menu went. A destination that is in
+ * none of these lists and on neither menu is a screen nobody can reach, which
+ * is what `NavMenuTest` checks.
  */
-fun hiddenInSimpleMenu(): List<TvNavItem> {
-    val shown = SIMPLE_ITEMS.map { it.id }.toSet()
-    return FULL_ITEMS.filterNot { it.id in shown }
-}
-
-/**
- * The phone's More sheet, in the order it lists them.
- *
- * Media Hub was on the television's rail and nowhere on a phone: the sheet
- * had its own hand-written list of routes, and a destination added to
- * [FULL_ITEMS] after that list was written never reached it. The preferred
- * order is kept here, and [phoneMoreItems] adds anything else the bar leaves
- * out, so the next new destination cannot go missing the same way.
- */
-val PHONE_MORE_ORDER = listOf(
-    "search", "discover", "comingSoon", "guide", "mediaHub", "catchup", "watchlist",
-    "lists", "downloads", "recordings", "settings",
+val SECTION_TABS: Map<String, List<TvNavItem>> = mapOf(
+    "live" to listOf(
+        TvNavItem("channels", "Channels", Icons.Rounded.LiveTv, "channels"),
+        TvNavItem("guide", "Guide", Icons.Rounded.CalendarMonth, "guide"),
+        TvNavItem("hub", "On now", Icons.Rounded.Hub, "mediaHub"),
+        TvNavItem("catchup", "Catch-up", Icons.Rounded.History, "catchup"),
+    ),
+    "vod" to listOf(
+        TvNavItem("discover", "Platforms", Icons.Rounded.Apps, "discover"),
+        TvNavItem("comingSoon", "Coming soon", Icons.Rounded.NewReleases, "comingSoon"),
+    ),
+    "library" to listOf(
+        TvNavItem("watchlist", "Watchlist", Icons.Rounded.BookmarkBorder, "watchlist"),
+        TvNavItem("lists", "My lists", Icons.AutoMirrored.Rounded.PlaylistPlay, "lists"),
+        TvNavItem("downloads", "Downloads", Icons.Rounded.Download, "downloads"),
+        TvNavItem("recordings", "Recordings", Icons.AutoMirrored.Rounded.Dvr, "recordings"),
+    ),
 )
 
+/** Every destination the menus and section tabs can reach, without repeats. */
+fun allReachableItems(): List<TvNavItem> =
+    (FULL_ITEMS + SECTION_TABS.values.flatten()).distinctBy { it.route }
+
 /**
- * Everything in [FULL_ITEMS] that is not on the phone's bottom bar
- * ([barRoutes]), in [PHONE_MORE_ORDER] first and then in rail order.
+ * Before EnkTel 2 the phone had a More sheet. It is gone, and so is this list;
+ * the function stays for the code that still asks, and answers with what the
+ * phone's bar leaves out of [allReachableItems].
  */
-fun phoneMoreItems(barRoutes: Set<String>): List<TvNavItem> {
-    val preferred = PHONE_MORE_ORDER.mapNotNull { route -> FULL_ITEMS.firstOrNull { it.route == route } }
-    val rest = FULL_ITEMS.filter { it !in preferred }
-    return (preferred + rest).filter { it.route !in barRoutes }
-}
+val PHONE_MORE_ORDER: List<String> = emptyList()
+
+fun phoneMoreItems(barRoutes: Set<String>): List<TvNavItem> =
+    allReachableItems().filter { it.route !in barRoutes }
 
 @Composable
 fun TvNavShell(

@@ -12,33 +12,32 @@ import androidx.tv.material3.Typography
 import tv.enktel.app.R
 
 /**
- * The bundled brand typefaces, used when the active palette sets
- * [EnktelPalette.brandType] (Broadcast does; the older palettes keep the
- * system font).
+ * The bundled typeface: **Manrope**, in five weights.
  *
- * - **Display** — Barlow Condensed. Hero titles, screen titles, scores and
- *   channel numbers: condensed so a long programme name fits on one line at
- *   ten feet, and the same face as the EnkTel business cards.
- * - **Body** — Inter. Everything else. Built for screens, with open shapes
- *   that stay legible small and a full Latin Extended set, so Serbo-Croatian
- *   diacritics (č ć š ž đ) are drawn in the same face as the rest of a line.
+ * EnkTel 2 sets every role in one family. The old pairing (a condensed display
+ * face over Inter) read as a sports ticker on every screen, films and settings
+ * included. Manrope is geometric and open, has a full Latin Extended set so
+ * Serbo-Croatian diacritics (č ć š ž đ) match the rest of a line, and its
+ * ExtraBold carries a hero title without needing a second family.
  *
- * Both are SIL Open Font License; the licence texts are in `androidtv/licenses`.
- * Only the weights the app actually uses are bundled. A request for a weight
- * that is not here (Black, Light) resolves to the nearest one that is.
+ * SIL Open Font License; the licence text is in `androidtv/licenses`.
  */
 object EnktelFonts {
     val display: FontFamily = FontFamily(
-        Font(R.font.barlow_condensed_semibold, FontWeight.Medium),
-        Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold),
-        Font(R.font.barlow_condensed_bold, FontWeight.Bold),
+        Font(R.font.manrope_semibold, FontWeight.Medium),
+        Font(R.font.manrope_bold, FontWeight.SemiBold),
+        Font(R.font.manrope_extrabold, FontWeight.Bold),
+        Font(R.font.manrope_extrabold, FontWeight.ExtraBold),
+        Font(R.font.manrope_extrabold, FontWeight.Black),
     )
 
     val body: FontFamily = FontFamily(
-        Font(R.font.inter_regular, FontWeight.Normal),
-        Font(R.font.inter_medium, FontWeight.Medium),
-        Font(R.font.inter_semibold, FontWeight.SemiBold),
-        Font(R.font.inter_bold, FontWeight.Bold),
+        Font(R.font.manrope_regular, FontWeight.Normal),
+        Font(R.font.manrope_medium, FontWeight.Medium),
+        Font(R.font.manrope_semibold, FontWeight.SemiBold),
+        Font(R.font.manrope_bold, FontWeight.Bold),
+        Font(R.font.manrope_extrabold, FontWeight.ExtraBold),
+        Font(R.font.manrope_extrabold, FontWeight.Black),
     )
 }
 
@@ -96,11 +95,9 @@ object EnktelType {
     val display: TextStyle
         @Composable get() = TextStyle(
             fontSize = 34.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             lineHeight = 40.sp,
-            // Condensed letters are already tight; pulling them closer still
-            // starts to merge them on a television.
-            letterSpacing = if (EnktelBrandType) 0.sp else (-0.6).sp,
+            letterSpacing = (-0.6).sp,
             fontFamily = EnktelDisplayFamily,
         )
 
@@ -108,9 +105,9 @@ object EnktelType {
     val headline: TextStyle
         @Composable get() = TextStyle(
             fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             lineHeight = 32.sp,
-            letterSpacing = if (EnktelBrandType) 0.sp else (-0.4).sp,
+            letterSpacing = (-0.4).sp,
             fontFamily = EnktelDisplayFamily,
         )
 

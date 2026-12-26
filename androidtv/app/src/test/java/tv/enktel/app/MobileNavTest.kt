@@ -60,11 +60,31 @@ class MobileNavTest {
     }
 
     @Test
-    fun `what came off the bar is still reachable from the menu`() {
-        // Search is an action rather than a section, so it moved — but it must
-        // still resolve to the menu rather than to nothing at all.
-        assertEquals("__more", activeTabRoute("search"))
-        assertEquals("__more", activeTabRoute("settings"))
-        assertEquals("__more", activeTabRoute("guide"))
+    fun `live tv's tabs light the live tab`() {
+        assertEquals("channels", activeTabRoute("guide"))
+        assertEquals("channels", activeTabRoute("mediaHub"))
+        assertEquals("channels", activeTabRoute("catchup"))
+    }
+
+    @Test
+    fun `library lights for the viewer's own things`() {
+        assertEquals("library", activeTabRoute("library"))
+        assertEquals("library", activeTabRoute("watchlist"))
+        assertEquals("library", activeTabRoute("downloads"))
+        assertEquals("library", activeTabRoute("recordings"))
+        assertEquals("library", activeTabRoute("lists"))
+    }
+
+    @Test
+    fun `search and settings light no tab`() {
+        // They are buttons at the top of every main screen, not sections.
+        assertEquals("", activeTabRoute("search"))
+        assertEquals("", activeTabRoute("settings"))
+    }
+
+    @Test
+    fun `the more sheet is gone`() {
+        assertTrue(MOBILE_TABS.none { it.route == "__more" })
+        assertTrue(MOBILE_TABS.any { it.route == "library" })
     }
 }

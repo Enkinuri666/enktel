@@ -274,4 +274,59 @@ object ChannelFilters {
         }
         return seen.entries.map { it.key to it.value }
     }
+    // ── Category labels ──────────────────────────────────────────────────
+
+    private val CATEGORY_TAG_RE = Regex("""^\s*(?:\|\s*([A-Za-z0-9-]{1,8})\s*\||\[\s*([A-Za-z0-9-]{1,8})\s*]|([A-Za-z]{2,5})\s*\|)""")
+    private val CATEGORY_JUNK_RE = Regex("""[●•◉○◦·*★☆|]+""")
+    private val SPACES_RE = Regex("""\s+""")
+
+    /** Short words that stay upper-case when a shouted category is calmed down. */
+    private val KEEP_UPPER = setOf(
+        "4K", "8K", "HD", "FHD", "UHD", "SD", "HDR", "TV", "UK", "USA", "US", "EU", "EN", "VOD", "PPV",
+        "NBA", "NFL", "NHL", "MLB", "UFC", "WWE", "EPL", "MMA", "F1", "BBC", "ITV", "HBO", "ESPN", "DAZN",
+        "BT", "EX-YU", "EXYU", "YU", "BIH", "BH", "CRO", "HR", "SRB", "RS", "MKD", "MK", "SLO", "SI", "MNE",
+        "ME", "AL", "AU", "NZ", "CA", "DE", "AT", "CH", "FR", "IT", "ES", "PT", "NL", "TR", "IN", "PK",
+        "AR", "BR", "MX", "LA", "UAE", "KSA", "AMC", "CNN", "MTV", "BTV", "RTL", "RTS", "HRT", "RTV",
+    )
+
+    /**
+     * A provider's category name, as a person would write it.
+     *
+     * Panels name groups for their own back office: `|AU| ● AUSTRALIA`,
+     * `|EN| ● DramaBite`, `● ORIGINAL AMAZON 4K MULTI`. Shown as they come, a
+     * chip row is a wall of pipes, bullets and capitals. This keeps the words,
+     * calms the shouting (`AUSTRALIA` → `Australia`, keeping 4K, HD, UK and
+     * the like), and keeps the country tag as a short prefix unless the name
+     * already says it (`|AU| ● AUSTRALIA` → `Australia`, `|AU| ● STANEVENT` →
+     * `AU · Stanevent`). Filtering and counts still use the category id.
+     */
+    fun categoryLabel(raw: String): String {
+        var rest = raw.trim()
+        var tag: String? = null
+        while (true) {
+            val m = CATEGORY_TAG_RE.find(rest) ?: break
+            val found = m.groupValues.drop(1).firstOrNull { it.isNotBlank() }
+            if (tag == null && found != null) tag = found.uppercase()
+            rest = rest.substring(m.range.last + 1)
+        }
+        rest = CATEGORY_JUNK_RE.replace(rest, " ")
+        rest = SPACES_RE.replace(rest, " ").trim().trim('-', ':', '–', ' ')
+        if (rest.isBlank()) return raw.trim().ifBlank { raw }
+        val letters = rest.filter { it.isLetter() }
+        val shouted = letters.isNotEmpty() && letters.all { it.isUpperCase() }
+        val words = rest.split(' ').filter { it.isNotBlank() }
+        val calm = if (!shouted) rest else words.joinToString(" ") { w ->
+            when {
+                w.trim(':', ',', '.').uppercase() in KEEP_UPPER -> w.uppercase()
+                w.any { it.isDigit() } && w.length <= 4 -> w.uppercase()
+                else -> w.lowercase().replaceFirstChar { it.titlecase() }
+            }
+        }
+        val t = tag
+        if (t == null || t.length > 5) return calm
+        // Drop the tag when the name already says it: AU before "Australia".
+        val saysIt = words.any { it.length > t.length && it.uppercase().startsWith(t) } ||
+            words.any { it.uppercase() == t }
+        return if (saysIt) calm else "$t · $calm"
+    }
 }

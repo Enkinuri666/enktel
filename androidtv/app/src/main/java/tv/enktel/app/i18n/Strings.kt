@@ -104,6 +104,10 @@ data class Strings(
     val navSearch: String,
     val navSettings: String,
     val navMore: String,
+    /** EnkTel 2: the viewer's own things, which used to sit behind More. */
+    val navLibrary: String,
+    /** The first tab of Live TV: the channel list itself. */
+    val navChannels: String,
 
     // ---- More ----------------------------------------------------------
     val moreSubtitle: String,
@@ -276,6 +280,8 @@ data class Strings(
         "search" -> navSearch
         "settings" -> navSettings
         "more" -> navMore
+        "library" -> navLibrary
+        "channels" -> navChannels
         else -> null
     }
 
@@ -354,23 +360,25 @@ val EnglishStrings = Strings(
     endonym = "English",
     plural = PluralRule.ENGLISH,
 
-    navHome = "Discover",
+    navHome = "Home",
     navDiscover = "Platforms",
     navLive = "Live TV",
-    navGuide = "EPG",
+    navGuide = "Guide",
     navMovies = "Movies",
     navSeries = "Series",
-    navSports = "Sports Hub",
-    navHub = "Media Hub",
-    navComingSoon = "Coming Soon",
+    navSports = "Sports",
+    navHub = "On now",
+    navComingSoon = "Coming soon",
     navWatchlist = "Watchlist",
-    navLists = "My Lists",
+    navLists = "My lists",
     navDownloads = "Downloads",
     navRecordings = "Recordings",
-    navCatchup = "Catch-Up",
+    navCatchup = "Catch-up",
     navSearch = "Search",
     navSettings = "Settings",
     navMore = "More",
+    navLibrary = "Library",
+    navChannels = "Channels",
 
     moreSubtitle = "Everything else the app can do.",
     moreGroupBrowse = "Find something to watch",
@@ -508,14 +516,14 @@ val SerboCroatianStrings = Strings(
     endonym = "Srpskohrvatski",
     plural = PluralRule.SLAVIC,
 
-    navHome = "Otkrij",
+    navHome = "Početna",
     navDiscover = "Platforme",
     navLive = "TV uživo",
     navGuide = "TV vodič",
     navMovies = "Filmovi",
     navSeries = "Serije",
-    navSports = "Sportski centar",
-    navHub = "Medijski centar",
+    navSports = "Sport",
+    navHub = "Sada na TV-u",
     navComingSoon = "Uskoro",
     navWatchlist = "Za gledanje",
     navLists = "Moje liste",
@@ -525,6 +533,8 @@ val SerboCroatianStrings = Strings(
     navSearch = "Pretraga",
     navSettings = "Podešavanja",
     navMore = "Još",
+    navLibrary = "Biblioteka",
+    navChannels = "Kanali",
 
     moreSubtitle = "Sve ostalo što aplikacija može.",
     moreGroupBrowse = "Pronađite nešto za gledanje",

@@ -15,13 +15,13 @@ class SettingsSearchTest {
         assertEquals("Playback", settingsCategoryFor("subtitle"))
         assertEquals("Playback", settingsCategoryFor("buffer"))
         assertEquals("Parental", settingsCategoryFor("pin"))
-        assertEquals("Recording", settingsCategoryFor("download"))
+        assertEquals("Downloads & recording", settingsCategoryFor("download"))
         assertEquals("Appearance", settingsCategoryFor("theme"))
     }
 
     @Test fun `a category name still matches`() {
         assertEquals("Network", settingsCategoryFor("network"))
-        assertEquals("About", settingsCategoryFor("version"))
+        assertEquals("Help & about", settingsCategoryFor("version"))
     }
 
     @Test fun `too-short or unmatched queries return null`() {
