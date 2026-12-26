@@ -122,6 +122,13 @@ android {
             // ScreenshotCapture writes PNGs instead of asserting, and costs
             // real time doing it. It is a tool, not a check, so the ordinary
             // task skips it and `-Penktel.shots=1` opts in.
+            // A failing test's own message in the CI log, not only its class
+            // and line: the log is often the only thing that can be read.
+            it.testLogging {
+                events("failed")
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showStackTraces = false
+            }
             if (project.findProperty("enktel.shots") != "1") {
                 it.exclude("**/ScreenshotCaptureTest*")
                 it.exclude("**/SportsHubScreenshotTest*")
