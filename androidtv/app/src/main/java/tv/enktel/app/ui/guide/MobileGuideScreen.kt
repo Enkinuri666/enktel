@@ -594,7 +594,7 @@ private fun ChannelChip(
             )
         }
         Text(
-            channel.name,
+            ChannelFilters.displayName(channel.name),
             color = Color.White,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
