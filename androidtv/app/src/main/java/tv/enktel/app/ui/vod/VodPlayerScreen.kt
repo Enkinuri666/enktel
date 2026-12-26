@@ -1,5 +1,18 @@
 package tv.enktel.app.ui.vod
 
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Cast
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
@@ -1274,7 +1287,7 @@ fun VodPlayerScreen(
                     }
                     item {
                         tv.enktel.app.ui.ds.PlayerAction(
-                            androidx.compose.material.icons.automirrored.Rounded.VolumeUp, "Audio",
+                            androidx.compose.material.icons.Icons.AutoMirrored.Rounded.VolumeUp, "Audio",
                             onClick = { trackMenu = "audio" },
                         )
                     }

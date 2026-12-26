@@ -502,7 +502,7 @@ fun SportsHubScreen(graph: AppGraph, nav: NavHostController) {
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = padHoriz)) {
                 tv.enktel.app.ui.ds.EnkTopBar(
-                    title = tv.enktel.app.i18n.LocalStrings.current.navLabel("sports"),
+                    title = tv.enktel.app.i18n.LocalStrings.current.navLabel("sports") ?: "Sports",
                     subtitle = buildString {
                         append("${live.size} live")
                         append(" · ${upcoming.size} coming up")

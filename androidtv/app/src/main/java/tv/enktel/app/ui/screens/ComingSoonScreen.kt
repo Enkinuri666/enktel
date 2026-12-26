@@ -1,5 +1,7 @@
 package tv.enktel.app.ui.screens
 
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement

@@ -7,6 +7,9 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import tv.enktel.app.ui.components.ButtonKind
@@ -242,41 +245,32 @@ private fun MovieDetailsBody(
             }.getOrNull()
         trailerAlts = keys.drop(1)
     }
-    // FlowRow so long action lists (Play + Resume + Trailer + Fav + Watchlist +
-    // Download) wrap to a second row on narrow phones instead of clipping.
+    // EnkTel 2: Play on its own, the full width of a phone, and the other
+    // actions as a row of named round buttons under it.
+    FocusButton(
+        if (resumeMs > 60_000) "Resume · ${resumeMs / 60000} min in" else "Play",
+        icon = Icons.Rounded.PlayArrow,
+        kind = ButtonKind.Primary,
+        onClick = { nav.navigate(vodPlayerRoute(url, m.name, progressKey, poster = m.poster)) },
+        modifier = if (tv.enktel.app.BuildConfig.FLAVOR == "mobile") Modifier.fillMaxWidth() else Modifier,
+    )
+    Spacer(Modifier.height(16.dp))
     androidx.compose.foundation.layout.FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // The thing this page is for. It was drawn as a faint tint, the same
-        // as a switched-on toggle in Settings, in a row of five other buttons
-        // — on a phone, with no focus to pick it out, it was the least
-        // prominent control on its own page.
-        //
-        // One button, not two. "Play" and "Resume 42m" went to the same
-        // route, and the player resumes on its own; two buttons that do the
-        // same thing make the viewer wonder which of them starts over.
-        FocusButton(
-            if (resumeMs > 60_000) "Resume · ${resumeMs / 60000} min in" else "Play",
-            icon = Icons.Rounded.PlayArrow,
-            kind = ButtonKind.Primary,
-            onClick = { nav.navigate(vodPlayerRoute(url, m.name, progressKey, poster = m.poster)) },
-        )
+        WatchlistButton(graph, p.id, "vod", m.streamId, m.name, m.poster)
+        FavButton(graph, p.id, "vod", m.streamId)
         trailerKey?.let { key ->
-            FocusButton("🎬 Trailer", onClick = {
-                // In-app, not an ACTION_VIEW at the YouTube app. A sideloaded
-                // Fire TV Stick has neither YouTube nor a browser installed, so
-                // both intents threw, both throws were swallowed by runCatching,
-                // and the button did nothing at all — no error, no trailer.
+            tv.enktel.app.ui.ds.EnkActionTile(Icons.Rounded.Movie, "Trailer", onClick = {
+                // In-app, not an ACTION_VIEW at the YouTube app: a sideloaded
+                // Fire TV Stick has neither YouTube nor a browser installed.
                 nav.navigate(
                     "trailer?key=$key&title=${tv.enktel.app.encode(m.name)}" +
                         "&alts=${trailerAlts.joinToString(",")}",
                 )
             })
         }
-        ImdbButton(m.imdbId)
-        FavButton(graph, p.id, "vod", m.streamId)
-        WatchlistButton(graph, p.id, "vod", m.streamId, m.name, m.poster)
         DownloadButton(
             graph = graph,
             id = "${p.id}:movie:${m.streamId}",
@@ -286,10 +280,10 @@ private fun MovieDetailsBody(
             title = m.name,
             poster = m.poster,
             sourceUrl = url,
+            tile = true,
         )
-        tv.enktel.app.ui.components.ShareButton(
-            tv.enktel.app.DeepLink.Target.Movie(m.streamId, m.name)
-        )
+        ShareTile(tv.enktel.app.DeepLink.Target.Movie(m.streamId, m.name))
+        ImdbButton(m.imdbId)
     }
     Spacer(Modifier.height(18.dp))
     val plot = details?.plot?.takeIf { it.isNotBlank() } ?: m.plot
@@ -379,10 +373,10 @@ private fun <T> SimilarRail(
 fun WatchlistButton(graph: AppGraph, profileId: Long, kind: String, refId: Long, name: String, poster: String) {
     val saved by remember(profileId, kind, refId) { graph.watchlist.isSavedFlow(profileId, kind, refId) }.collectAsStateWithLifecycle(initialValue = false)
     val scope = rememberCoroutineScope()
-    FocusButton(
-        if (saved) "In Watchlist" else "Watchlist",
-        icon = if (saved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
-        accent = saved,
+    tv.enktel.app.ui.ds.EnkActionTile(
+        if (saved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+        "Watchlist",
+        active = saved,
         onClick = { scope.launch { graph.watchlist.toggle(profileId, kind, refId, name, poster) } },
     )
 }
@@ -392,10 +386,10 @@ fun FavButton(graph: AppGraph, profileId: Long, kind: String, refId: Long) {
     val fav by remember(profileId, kind, refId) { graph.content.isFavoriteFlow(profileId, kind, refId) }
         .collectAsStateWithLifecycle(initialValue = false)
     val scope = rememberCoroutineScope()
-    FocusButton(
-        if (fav) "Favorited" else "Favorite",
-        icon = if (fav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-        accent = fav,
+    tv.enktel.app.ui.ds.EnkActionTile(
+        if (fav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+        "Favourite",
+        active = fav,
         onClick = { scope.launch { graph.content.toggleFavorite(profileId, kind, refId) } },
     )
 }
@@ -419,6 +413,7 @@ fun DownloadButton(
     seriesName: String = "",
     season: Int = 0,
     episode: Int = 0,
+    tile: Boolean = false,
 ) {
     val exists by remember(id) { graph.db.downloadDao().existsFlow(id) }.collectAsStateWithLifecycle(initialValue = false)
     val done by remember(id) { graph.db.downloadDao().completedFlow(id) }.collectAsStateWithLifecycle(initialValue = false)
@@ -432,8 +427,8 @@ fun DownloadButton(
         exists -> Icons.Rounded.Downloading
         else -> Icons.Rounded.Download
     }
-    FocusButton(label, icon = icon, accent = done, onClick = {
-        if (done) return@FocusButton
+    val press: () -> Unit = press@{
+        if (done) return@press
         if (exists) {
             graph.downloads.cancel(id)
         } else {
@@ -453,7 +448,21 @@ fun DownloadButton(
                 )
             )
         }
-    })
+    }
+    if (tile) {
+        tv.enktel.app.ui.ds.EnkActionTile(
+            icon,
+            when {
+                done -> "Saved"
+                exists -> "Saving…"
+                else -> "Download"
+            },
+            active = done || exists,
+            onClick = press,
+        )
+    } else {
+        FocusButton(label, icon = icon, accent = done, onClick = press)
+    }
 }
 
 @Suppress("ProduceStateDoesNotAssignValue")
@@ -651,20 +660,24 @@ fun SeriesDetailsScreen(graph: AppGraph, nav: NavHostController, key: String) {
                             )
                         }
                     }
+                }
+                Spacer(Modifier.height(14.dp))
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    WatchlistButton(graph, p.id, "series", s.seriesId, s.name, s.poster)
+                    FavButton(graph, p.id, "series", s.seriesId)
                     seriesTrailer?.let { key ->
-                        FocusButton("🎬 Trailer", onClick = {
+                        tv.enktel.app.ui.ds.EnkActionTile(Icons.Rounded.Movie, "Trailer", onClick = {
                             nav.navigate(
                                 "trailer?key=$key&title=${tv.enktel.app.encode(s.name)}" +
                                     "&alts=${seriesAlts.joinToString(",")}",
                             )
                         })
                     }
+                    ShareTile(tv.enktel.app.DeepLink.Target.Series(s.seriesId, s.name))
                     ImdbButton(s.imdbId)
-                    FavButton(graph, p.id, "series", s.seriesId)
-                    WatchlistButton(graph, p.id, "series", s.seriesId, s.name, s.poster)
-                    tv.enktel.app.ui.components.ShareButton(
-                        tv.enktel.app.DeepLink.Target.Series(s.seriesId, s.name)
-                    )
                 }
             }
         }
@@ -679,7 +692,7 @@ fun SeriesDetailsScreen(graph: AppGraph, nav: NavHostController, key: String) {
         ) {
             tv.enktel.app.ui.components.ChipRowLabel("Season")
             Spacer(Modifier.weight(1f))
-            FocusButton("⬇ Season", onClick = {
+            FocusButton("Download season", icon = Icons.Rounded.Download, onClick = {
                 val entries = seasons[season].orEmpty().map { ep ->
                     tv.enktel.app.data.db.DownloadEntry(
                         id = "${p.id}:episode:${ep.id}",
@@ -697,7 +710,7 @@ fun SeriesDetailsScreen(graph: AppGraph, nav: NavHostController, key: String) {
                 }
                 graph.downloads.enqueueMany(entries)
             })
-            FocusButton("⬇ All episodes", onClick = {
+            FocusButton("Download all", icon = Icons.Rounded.Download, onClick = {
                 val entries = seasons.values.flatten().map { ep ->
                     tv.enktel.app.data.db.DownloadEntry(
                         id = "${p.id}:episode:${ep.id}",
@@ -910,13 +923,23 @@ private fun ImdbButton(imdbId: String) {
         }
     } ?: return
 
-    FocusButton("IMDb ↗", onClick = {
+    tv.enktel.app.ui.ds.EnkActionTile(Icons.AutoMirrored.Rounded.OpenInNew, "IMDb", onClick = {
         runCatching {
             context.startActivity(
                 android.content.Intent(android.content.Intent.ACTION_VIEW, target.toUri())
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }
+    })
+}
+
+/** Share, as a titled round button for the details pages. */
+@Composable
+private fun ShareTile(target: tv.enktel.app.DeepLink.Target) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val toaster = tv.enktel.app.ui.components.LocalToaster.current
+    tv.enktel.app.ui.ds.EnkActionTile(Icons.Rounded.Share, "Share", onClick = {
+        if (!tv.enktel.app.ui.components.shareTarget(context, target)) toaster.info("Link copied to the clipboard")
     })
 }
 

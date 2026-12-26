@@ -1,5 +1,7 @@
 package tv.enktel.app.ui.screens
 
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -168,27 +170,32 @@ fun SpeedTestScreen(graph: AppGraph, nav: NavHostController) {
         contentPadding = PaddingValues(horizontal = shape.padH, vertical = shape.padV),
         verticalArrangement = Arrangement.spacedBy(shape.sectionGap),
     ) {
+        // EnkTel 2: one question at the top ("is my connection the
+        // problem?"), one button to answer it, and the panel's own check
+        // below the results rather than wedged between the title and them.
         item {
-            tv.enktel.app.ui.components.ScreenHeader(
-                title = "Connection Diagnostics",
-                trailing = {
-                    FocusButton(
-                        if (running) "Testing…" else "▶ Run diagnostics",
-                        accent = true,
-                        onClick = { runTest() },
-                    )
-                },
-            )
-        }
-        item {
-            PanelDoctorSection(graph = graph, profile = p, scope = scope)
-        }
-        item {
-            val kindLabel = if (p.kind == "xtream") "Xtream Codes API" else "M3U playlist"
-            Text(
-                "Tests your live connection against your $kindLabel server — panel host, DNS, latency, real throughput, plus the container + codec the panel actually serves.",
-                color = EnktelTextDim, fontSize = 12.sp,
-            )
+            val kindLabel = if (p.kind == "xtream") "Xtream Codes" else "M3U"
+            Column {
+                tv.enktel.app.ui.ds.EnkTopBar(
+                    title = "Connection check",
+                    subtitle = "Speed, delay and what your $kindLabel server sends",
+                    actions = {
+                        tv.enktel.app.ui.ds.EnkIconButton(
+                            androidx.compose.material.icons.Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            onClick = { nav.popBackStack() },
+                        )
+                    },
+                )
+                Spacer(Modifier.height(14.dp))
+                FocusButton(
+                    if (running) "Checking…" else if (result != null) "Check again" else "Check my connection",
+                    icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow,
+                    kind = tv.enktel.app.ui.components.ButtonKind.Primary,
+                    onClick = { if (!running) runTest() },
+                    modifier = if (shape.narrow) Modifier.fillMaxWidth() else Modifier,
+                )
+            }
         }
         if (!running && status.isNotBlank()) {
             item { Text(status, color = EnktelWarn, fontSize = 12.sp) }
@@ -236,7 +243,7 @@ fun SpeedTestScreen(graph: AppGraph, nav: NavHostController) {
                         color = EnktelTextDim, fontSize = 11.sp,
                     )
                     Spacer(Modifier.weight(1f))
-                    FocusButton("✕ Clear", onClick = {
+                    FocusButton("Clear", onClick = {
                         result = null
                         speedHistory.clear()
                         liveSample = null
@@ -609,7 +616,7 @@ fun SpeedTestScreen(graph: AppGraph, nav: NavHostController) {
                 }
             }
 
-            item { GroupHeader("Troubleshooting toggles") }
+            item { GroupHeader("Troubleshooting switches") }
             item {
                 Column(
                     Modifier.fillMaxWidth()
@@ -643,7 +650,7 @@ fun SpeedTestScreen(graph: AppGraph, nav: NavHostController) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FocusButton(
-                        "📋 Copy report",
+                        "Copy the report",
                         // LocalClipboard's setter suspends, so it goes through
                         // the screen scope rather than being called inline.
                         onClick = {
@@ -654,9 +661,15 @@ fun SpeedTestScreen(graph: AppGraph, nav: NavHostController) {
                             }
                         },
                     )
-                    FocusButton("↻ Re-run", onClick = { runTest() })
                 }
             }
+        }
+        // The panel's own check: what it serves and how to set the player
+        // up for it. Its own section, below the connection results, because
+        // it answers a different question ("why won't films seek?").
+        item {
+            Spacer(Modifier.height(8.dp))
+            PanelDoctorSection(graph = graph, profile = p, scope = scope)
         }
     }
 }

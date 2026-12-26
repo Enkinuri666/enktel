@@ -299,7 +299,7 @@ fun MoviesScreen(graph: AppGraph, nav: NavHostController) {
         val contentReady = !loading && movies.isNotEmpty()
         Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
             VodHeader(
-                title = tv.enktel.app.i18n.LocalStrings.current.navLabel("movies"),
+                title = tv.enktel.app.i18n.LocalStrings.current.navLabel("movies") ?: "Movies",
                 route = "movies",
                 count = arranged?.size,
                 nav = nav,
@@ -594,7 +594,7 @@ fun SeriesScreen(graph: AppGraph, nav: NavHostController) {
         val contentReady = !loading && series.isNotEmpty()
         Column(Modifier.fillMaxSize().browseContentEntry(gridEntry, contentReady)) {
             VodHeader(
-                title = tv.enktel.app.i18n.LocalStrings.current.navLabel("series"),
+                title = tv.enktel.app.i18n.LocalStrings.current.navLabel("series") ?: "Series",
                 route = "series",
                 count = arranged?.size,
                 nav = nav,

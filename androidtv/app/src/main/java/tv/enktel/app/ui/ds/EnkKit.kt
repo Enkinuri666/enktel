@@ -578,3 +578,43 @@ fun SettingsPanel(modifier: Modifier = Modifier, content: @Composable ColumnScop
         content = content,
     )
 }
+
+/**
+ * A titled action on a details page: a round button with its name under it.
+ *
+ * Film and series pages had a wrap of six pill buttons ("Favorite",
+ * "Watchlist", "Download", "Share", "IMDb ↗", "🎬 Trailer") that took two or
+ * three lines on a phone and looked the same as Play. Now Play is the one
+ * large button and these sit in a single row under it, the way the
+ * streaming apps people know lay out a title.
+ */
+@Composable
+fun EnkActionTile(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+) {
+    Column(
+        modifier.widthIn(min = 56.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        EnkIconButton(
+            icon,
+            contentDescription = label,
+            onClick = onClick,
+            size = 48.dp,
+            tint = if (active) EnktelBlue else EnktelText,
+            container = if (active) EnktelBlue.copy(alpha = 0.18f) else EnktelSurfaceHigh,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            style = EnktelType.caption,
+            color = if (active) EnktelBlue else EnktelTextDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
