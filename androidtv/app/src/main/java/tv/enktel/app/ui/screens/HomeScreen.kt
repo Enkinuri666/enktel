@@ -746,7 +746,10 @@ private fun HeroBanner(
     // at the bottom edge, so the cue that the page goes on is kept.
     val heroHeight = when {
         isMobile -> (shape.heightDp * 0.56f).dp.coerceIn(320.dp, 500.dp)
-        else -> (shape.heightDp * 0.70f).dp.coerceIn(320.dp, 600.dp)
+        // v1.113.1: 76 % on a television. At 70 % a 1080p TV (540 dp high)
+        // left too little room under the logo, and a two-line synopsis pushed
+        // the "No. 1 in films today" line up over the EnkTel logo.
+        else -> (shape.heightDp * 0.76f).dp.coerceIn(320.dp, 600.dp)
     }
     val gutter = shape.padH
     Box(Modifier.fillMaxWidth().height(heroHeight)) {
@@ -828,10 +831,15 @@ private fun HeroBanner(
             Modifier.align(Alignment.TopEnd).padding(top = shape.padV + 36.dp, end = gutter),
         )
         val contentWidth = if (isMobile) Modifier.fillMaxWidth() else Modifier.width(560.dp)
+        // The text block grows upwards from the bottom of the banner. Its top
+        // padding keeps it under the logo row (padding + logo height + a gap),
+        // so on a short screen it runs out of room at the bottom instead of
+        // drawing over the logo.
+        val logoRowHeight = shape.padV + (if (isMobile) 38.dp else 47.dp) + 12.dp
         Column(
             Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = gutter, end = gutter, bottom = if (isMobile) 20.dp else 24.dp)
+                .padding(start = gutter, end = gutter, top = logoRowHeight, bottom = if (isMobile) 20.dp else 24.dp)
                 .then(contentWidth),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -891,7 +899,9 @@ private fun HeroBanner(
                     color = Color.White.copy(alpha = 0.78f),
                     fontSize = if (isMobile) 13.sp else 15.sp,
                     lineHeight = if (isMobile) 18.sp else 21.sp,
-                    maxLines = 2,
+                    // One line on a television, where the banner is shortest
+                    // for what it holds; two on a phone, where it is narrow.
+                    maxLines = if (isMobile) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
