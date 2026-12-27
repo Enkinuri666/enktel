@@ -10,7 +10,7 @@ adb install -r -g "$apk"
 adb install -r -g "$tests"
 adb logcat -G 16M
 adb logcat -c
-adb shell am instrument -w -r \
+adb shell am instrument -w -r -e shard "${1:-0}" -e shards "${2:-1}" \
   tv.enktel.app.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/instrument.txt
 echo "--- what happened ---"
 adb logcat -d -v raw -s LOOPLAB:I

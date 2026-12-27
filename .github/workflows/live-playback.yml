@@ -28,6 +28,10 @@ jobs:
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     defaults:
       run:
         working-directory: androidtv
@@ -82,4 +86,4 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: androidtv
-          script: bash ../.github/scripts/live-playback.sh
+          script: bash ../.github/scripts/live-playback.sh ${{ matrix.shard }} 3

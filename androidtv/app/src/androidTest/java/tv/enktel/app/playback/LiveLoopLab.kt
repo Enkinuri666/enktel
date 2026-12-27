@@ -1,18 +1,23 @@
 package tv.enktel.app.playback
 
-import android.graphics.PixelFormat
+import android.graphics.ImageFormat
 import android.media.ImageReader
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import okhttp3.OkHttpClient
 import org.junit.Test
 import org.junit.runner.RunWith
-import tv.enktel.app.data.net.StreamHealthInterceptor
+import tv.enktel.app.EnktelApp
+import tv.enktel.app.player.DecoderBlacklist
+import tv.enktel.app.player.PlaybackFeatureFlags
 import tv.enktel.app.player.PlayerEngine
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -29,31 +34,39 @@ class LiveLoopLab {
         assets.list("live")!!.sorted().map { n -> assets.open("live/$n").use { it.readBytes() } }
     }
 
-    private class Case(val name: String, val profile: String, val watchdog: Boolean = true, val panel: (List<ByteArray>) -> FakePanel)
+    private class Case(
+        val name: String,
+        val profile: String = "balanced",
+        val minMs: Int = 8_000,
+        val httpEngine: Boolean = false,
+        val panel: (List<ByteArray>) -> FakePanel,
+    )
 
     @Test fun report() {
-        val P = FakePanel.OverLimit.entries
+        val one = 1
         val cases = buildList {
-            for (profile in listOf("balanced", "large")) {
-                add(Case("healthy-$profile", profile) { FakePanel(it) })
-                add(Case("healthy-smallburst-$profile", profile) { FakePanel(it, burstSec = 2) })
-                add(Case("segments10-$profile", profile) { FakePanel(it, burstSec = 10, segmentSec = 10) })
-                add(Case("closes-$profile", profile) { FakePanel(it, closeAfterSec = 8) })
-                for (o in P) {
-                    add(Case("one-$o-$profile", profile) { FakePanel(it, maxConnections = 1, overLimit = o) })
-                }
-                add(Case("one-CLOSE_OLDEST-lag3-$profile", profile) {
-                    FakePanel(it, maxConnections = 1, overLimitLagMs = 3_000)
-                })
-                add(Case("one-seg10-RESET_OLDEST-lag2-$profile", profile) {
-                    FakePanel(it, maxConnections = 1, overLimit = FakePanel.OverLimit.RESET_OLDEST, overLimitLagMs = 2_000, burstSec = 10, segmentSec = 10)
-                })
+            for (he in listOf(false, true)) {
+                val s = if (he) "cronet" else "okhttp"
+                fun c(name: String, panel: (List<ByteArray>) -> FakePanel) = add(Case("$s-$name", httpEngine = he, panel = panel))
+                c("s10-free") { FakePanel(it, burstSec = 10, segmentSec = 10) }
+                c("s10-reset0") { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.RESET_OLDEST) }
+                c("s10-reset2") { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.RESET_OLDEST, overLimitLagMs = 2_000) }
+                c("s10-close2") { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.CLOSE_OLDEST, overLimitLagMs = 2_000) }
+                c("s10-starve") { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.STARVE_OLDEST) }
+                c("cont-reset2") { FakePanel(it, burstSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.RESET_OLDEST, overLimitLagMs = 2_000) }
+                c("s10-other") { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.RESET_OLDEST, otherDeviceEveryMs = 9_000) }
+                c("s14-free") { FakePanel(it, burstSec = 14, segmentSec = 14) }
+                c("s10-slow") { FakePanel(it, burstSec = 10, segmentSec = 10, linkSpeed = 2.0) }
             }
+            add(Case("okhttp-large-s10", profile = "large", minMs = 0) { FakePanel(it, burstSec = 10, segmentSec = 10) })
+            add(Case("okhttp-large-b4", profile = "large", minMs = 0) { FakePanel(it, burstSec = 4) })
+            add(Case("okhttp-default-b6", minMs = 0) { FakePanel(it, burstSec = 6) })
         }
-        cases.chunked(4).forEach { group ->
-            val latch = CountDownLatch(group.size)
-            group.forEach { c -> Thread { try { run(c) } catch (t: Throwable) { Log.e(TAG, "${c.name} failed", t) } finally { latch.countDown() } }.start() }
-            latch.await(5, TimeUnit.MINUTES)
+        val args = InstrumentationRegistry.getArguments()
+        val shard = args.getString("shard")?.toIntOrNull() ?: 0
+        val shards = args.getString("shards")?.toIntOrNull() ?: 1
+        cases.filterIndexed { i, _ -> i % shards == shard }.forEach { c ->
+            try { run(c) } catch (t: Throwable) { Log.e(TAG, "${c.name} failed", t) }
         }
     }
 
@@ -66,16 +79,34 @@ class LiveLoopLab {
     }
 
     private fun run(c: Case) {
+        DecoderBlacklist.clear()
+        val http = (ctx.applicationContext as EnktelApp).graph.streamHttp
         val panel = c.panel(seconds)
-        val http = OkHttpClient.Builder()
-            .connectTimeout(45, TimeUnit.SECONDS).readTimeout(180, TimeUnit.SECONDS)
-            .addInterceptor(StreamHealthInterceptor(gateways = { emptyList() }, relayBase = { "" }))
-            .build()
-        val reader = ImageReader.newInstance(320, 240, PixelFormat.RGBA_8888, 3)
+        val reader = ImageReader.newInstance(320, 240, ImageFormat.PRIVATE, 5)
         reader.setOnImageAvailableListener({ r -> runCatching { r.acquireLatestImage()?.close() } }, main)
-        val lines = StringBuilder()
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
         val engine = onMain {
-            PlayerEngine(ctx, http, c.profile, live = true).also { e ->
+            PlayerEngine(
+                ctx, http, c.profile, live = true, minBufferOverrideMs = c.minMs,
+                flags = PlaybackFeatureFlags(httpEngineForLive = c.httpEngine),
+            ).also { e ->
+                e.player.addAnalyticsListener(object : AnalyticsListener {
+                    override fun onLoadStarted(t: AnalyticsListener.EventTime, l: LoadEventInfo, d: MediaLoadData) {
+                        events += "  ${panel.nowMs()}ms load started"
+                    }
+                    override fun onLoadCompleted(t: AnalyticsListener.EventTime, l: LoadEventInfo, d: MediaLoadData) {
+                        events += "  ${panel.nowMs()}ms load ended by itself"
+                    }
+                    override fun onLoadCanceled(t: AnalyticsListener.EventTime, l: LoadEventInfo, d: MediaLoadData) {
+                        events += "  ${panel.nowMs()}ms load cancelled"
+                    }
+                    override fun onLoadError(t: AnalyticsListener.EventTime, l: LoadEventInfo, d: MediaLoadData, err: IOException, cancelled: Boolean) {
+                        events += "  ${panel.nowMs()}ms load error ${err.javaClass.simpleName}: ${err.message} / ${err.cause} cancelled=$cancelled"
+                    }
+                    override fun onVideoDecoderInitialized(t: AnalyticsListener.EventTime, name: String, a: Long, b: Long) {
+                        events += "  ${panel.nowMs()}ms video decoder $name"
+                    }
+                })
                 e.player.setVideoSurface(reader.surface)
                 e.playCandidates(
                     listOf("${panel.base}/live/u/p/1.ts", "${panel.base}/live/u/p/1.m3u8", "${panel.base}/live/u/p/1"),
@@ -83,41 +114,55 @@ class LiveLoopLab {
                 )
             }
         }
-        var restarts = 0
-        var lastPos = -1L
-        var last = ""
-        val end = System.currentTimeMillis() + 75_000
+        val lines = StringBuilder()
+        var furthest = 0L
+        var replayedMs = 0L
+        var playedMs = 0L
+        var goesBack = 0
+        var wasBehind = false
+        var tick = 0
+        val end = System.currentTimeMillis() + 60_000
         while (System.currentTimeMillis() < end) {
             val s = onMain {
                 engine.push()
                 val p = engine.player
                 val pos = p.currentPosition
-                if (lastPos >= 0 && pos < lastPos - 400) restarts++
-                lastPos = pos
+                // Settled: the clock takes a moment to follow the sound after a restart.
+                val settled = p.isPlaying
+                if (settled) {
+                    playedMs += STEP_MS
+                    val behind = pos < furthest - 700
+                    if (behind) { replayedMs += STEP_MS; if (!wasBehind) goesBack++ }
+                    wasBehind = behind
+                    furthest = maxOf(furthest, pos)
+                }
                 val w = engine.watchdogState.value
                 val state = when (p.playbackState) {
-                    Player.STATE_BUFFERING -> "BUF"; Player.STATE_READY -> "RDY"; Player.STATE_ENDED -> "END"; else -> "IDL"
+                    Player.STATE_BUFFERING -> "BUF"; Player.STATE_READY -> if (p.isPlaying) "PLAY" else "RDY"; Player.STATE_ENDED -> "END"; else -> "IDL"
                 }
                 "$state pos=${pos / 1000}.${(pos % 1000) / 100} ahead=${p.totalBufferedDuration / 100 / 10.0} x${engine.stats.value.playbackSpeed} " +
-                    "wd=${w.phase}/${w.lastSignal}/${w.lastTier}/${w.recoveries} rec=${engine.reconnecting.value} err=${engine.error.value} " +
-                    "seek=${engine.seekSupport.value} ${engine.activeContainer.value}"
+                    "v=${p.videoDecoderCounters?.renderedOutputBufferCount} a=${p.audioDecoderCounters?.renderedOutputBufferCount} " +
+                    "wd=${w.phase}/${w.lastSignal}/${w.lastTier}/${w.recoveries} rec=${engine.reconnecting.value} err=${engine.error.value} seek=${engine.seekSupport.value}"
             }
-            if (s != last) lines.append("  ${panel.nowMs()}ms $s\n")
-            last = s
-            Thread.sleep(1_000)
+            if (tick++ % 4 == 0) lines.append("  ${panel.nowMs()}ms $s\n")
+            Thread.sleep(STEP_MS)
         }
         onMain { engine.release() }
         panel.close()
         reader.close()
-        val main1 = panel.streams.count { !it.ranged }
-        val head = "CASE ${c.name}: position went back $restarts times, ${panel.streams.size} streams ($main1 player, ${panel.streams.size - main1} ranged)"
-        synchronized(LiveLoopLab::class.java) {
-            Log.i(TAG, "=== $head")
-            panel.streams.toList().forEach { Log.i(TAG, "  $it") }
-            lines.lines().forEach { if (it.isNotBlank()) Log.i(TAG, it) }
-        }
+        val app = panel.streams.count { !it.ranged && !it.otherDevice }
+        val head = "CASE ${c.name}: went back $goesBack times, replayed ${replayedMs / 1000}s of ${playedMs / 1000}s played, " +
+            "${app} player streams, ${panel.streams.count { it.ranged }} hidden, new content ${furthest / 1000}s"
+        Log.i(TAG, "=== $head")
+        panel.streams.toList().forEach { Log.i(TAG, "  $it") }
+        events.toList().forEach { Log.i(TAG, it) }
+        lines.lines().forEach { if (it.isNotBlank()) Log.i(TAG, it) }
         Log.i(TAG, "SUMMARY $head")
+        Thread.sleep(500)
     }
 
-    private companion object { const val TAG = "LOOPLAB" }
+    private companion object {
+        const val TAG = "LOOPLAB"
+        const val STEP_MS = 250L
+    }
 }

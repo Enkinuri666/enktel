@@ -34,6 +34,13 @@ class FakePanel(
     private val overLimitLagMs: Long = 0,
     /** Close every stream after this many seconds of content; 0 = never. */
     private val closeAfterSec: Int = 0,
+    /** How many seconds of video the link carries per second; 0 = as fast as it goes. */
+    private val linkSpeed: Double = 0.0,
+    /**
+     * Another device on the same line. It opens the channel this long after
+     * the first viewer, and again this long after each time it is cut off.
+     */
+    private val otherDeviceEveryMs: Long = 0,
 ) {
     enum class OverLimit {
         /** Ends the oldest stream properly: the player sees the end of the file. */
@@ -54,6 +61,8 @@ class FakePanel(
         val atMs: Long,
         val ranged: Boolean,
         val userAgent: String,
+        /** Opened by the panel's own second viewer, not by the app. */
+        val otherDevice: Boolean = false,
     ) {
         @Volatile var firstSecond = -1
         @Volatile var sentSeconds = 0
@@ -61,7 +70,7 @@ class FakePanel(
         @Volatile var why = ""
         @Volatile internal var kill: OverLimit? = null
         override fun toString() =
-            "#$id at=${atMs}ms ranged=$ranged first=${firstSecond}s sent=${sentSeconds}s " +
+            "#$id at=${atMs}ms ${if (otherDevice) "OTHER DEVICE" else "ranged=$ranged"} first=${firstSecond}s sent=${sentSeconds}s " +
                 "ended=${if (endedAtMs < 0) "open" else "${endedAtMs}ms"} $why"
     }
 
@@ -82,6 +91,28 @@ class FakePanel(
             while (!closed) {
                 val s = runCatching { server.accept() }.getOrNull() ?: break
                 thread(isDaemon = true, name = "panel-conn") { runCatching { s.use { serve(it) } } }
+            }
+        }
+    }
+
+    /** Take the line the way another phone would: same rules, no reading. */
+    private fun otherDevice() {
+        val st = Stream(ids.incrementAndGet(), nowMs(), ranged = false, userAgent = "other", otherDevice = true)
+        val refused = admit(st)
+        if (refused) { st.endedAtMs = nowMs(); st.why = "refused 403"; return }
+        while (!closed && st.kill == null) Thread.sleep(50)
+        st.why = "cut off by the panel"
+        st.endedAtMs = nowMs()
+    }
+
+    init {
+        if (otherDeviceEveryMs > 0) {
+            thread(isDaemon = true, name = "other-device") {
+                while (!closed && streams.isEmpty()) Thread.sleep(50)
+                while (!closed) {
+                    Thread.sleep(otherDeviceEveryMs)
+                    if (!closed) otherDevice()
+                }
             }
         }
     }
@@ -125,9 +156,12 @@ class FakePanel(
         }
     }
 
-    /** @return true when the connection can carry another request. */
-    private fun stream(socket: Socket, out: OutputStream, headers: Map<String, String>): Boolean {
-        val st = Stream(ids.incrementAndGet(), nowMs(), "range" in headers, headers["user-agent"].orEmpty())
+    /**
+     * Count [st] against the line and apply [overLimit].
+     *
+     * @return true when [st] itself is refused.
+     */
+    private fun admit(st: Stream): Boolean {
         var refuse = false
         synchronized(streams) {
             val open = streams.filter { it.endedAtMs < 0 && it.kill == null }
@@ -144,6 +178,13 @@ class FakePanel(
             }
             streams += st
         }
+        return refuse
+    }
+
+    /** @return true when the connection can carry another request. */
+    private fun stream(socket: Socket, out: OutputStream, headers: Map<String, String>): Boolean {
+        val st = Stream(ids.incrementAndGet(), nowMs(), "range" in headers, headers["user-agent"].orEmpty())
+        val refuse = admit(st)
         if (refuse) {
             st.endedAtMs = nowMs(); st.why = "refused 403"
             out.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n".toByteArray())
@@ -196,6 +237,7 @@ class FakePanel(
                     out.flush()
                     next++
                     st.sentSeconds++
+                    if (linkSpeed > 0) Thread.sleep((1000 / linkSpeed).toLong())
                 } else {
                     Thread.sleep(40)
                 }
