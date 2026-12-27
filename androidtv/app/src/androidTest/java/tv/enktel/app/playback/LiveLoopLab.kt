@@ -39,35 +39,64 @@ class LiveLoopLab {
         val profile: String = "balanced",
         val minMs: Int = 8_000,
         val httpEngine: Boolean = false,
+        val line: Int = 0,
         val panel: (List<ByteArray>) -> FakePanel,
     )
 
     @Test fun report() {
-        val one = 1
-        val cases = buildList {
-            for (he in listOf(false, true)) {
-                val s = if (he) "cronet" else "okhttp"
-                fun c(name: String, panel: (List<ByteArray>) -> FakePanel) = add(Case("$s-$name", httpEngine = he, panel = panel))
-                c("s10-free") { FakePanel(it, burstSec = 10, segmentSec = 10) }
-                c("s10-reset0") { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.RESET_OLDEST) }
-                c("s10-reset2") { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.RESET_OLDEST, overLimitLagMs = 2_000) }
-                c("s10-close2") { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.CLOSE_OLDEST, overLimitLagMs = 2_000) }
-                c("s10-starve") { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.STARVE_OLDEST) }
-                c("cont-reset2") { FakePanel(it, burstSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.RESET_OLDEST, overLimitLagMs = 2_000) }
-                c("s10-other") { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = one, overLimit = FakePanel.OverLimit.RESET_OLDEST, otherDeviceEveryMs = 9_000) }
-                c("s14-free") { FakePanel(it, burstSec = 14, segmentSec = 14) }
-                c("s10-slow") { FakePanel(it, burstSec = 10, segmentSec = 10, linkSpeed = 2.0) }
-            }
-            add(Case("okhttp-large-s10", profile = "large", minMs = 0) { FakePanel(it, burstSec = 10, segmentSec = 10) })
-            add(Case("okhttp-large-b4", profile = "large", minMs = 0) { FakePanel(it, burstSec = 4) })
-            add(Case("okhttp-default-b6", minMs = 0) { FakePanel(it, burstSec = 6) })
-        }
+        val reset = FakePanel.OverLimit.RESET_OLDEST
+        val close = FakePanel.OverLimit.CLOSE_OLDEST
+        val starve = FakePanel.OverLimit.STARVE_OLDEST
+        val cases = listOf(
+            Case("okhttp-s10-free") { FakePanel(it, burstSec = 10, segmentSec = 10) },
+            Case("okhttp-s10-reset0", line = 1) { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = 1, overLimit = reset) },
+            Case("okhttp-s10-reset2", line = 1) { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = 1, overLimit = reset, overLimitLagMs = 2_000) },
+            Case("okhttp-s10-close2", line = 1) { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = 1, overLimit = close, overLimitLagMs = 2_000) },
+            Case("okhttp-s10-starve", line = 1) { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = 1, overLimit = starve) },
+            Case("okhttp-cont-reset2", line = 1) { FakePanel(it, burstSec = 10, maxConnections = 1, overLimit = reset, overLimitLagMs = 2_000) },
+            Case("okhttp-s14-free") { FakePanel(it, burstSec = 14, segmentSec = 14) },
+            Case("okhttp-s10-other", line = 1) { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = 1, overLimit = reset, otherDeviceEveryMs = 9_000) },
+            Case("okhttp-s10-dropout", line = 1) { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = 1, overLimit = reset, cutOnceAfterMs = 15_000) },
+            Case("cronet-s10-free", httpEngine = true) { FakePanel(it, burstSec = 10, segmentSec = 10) },
+            Case("cronet-s10-reset2", httpEngine = true, line = 1) { FakePanel(it, burstSec = 10, segmentSec = 10, maxConnections = 1, overLimit = reset, overLimitLagMs = 2_000) },
+            Case("okhttp-large-b4", profile = "large", minMs = 0) { FakePanel(it, burstSec = 4) },
+            Case("okhttp-large-b4-dropout", profile = "large", minMs = 0) { FakePanel(it, burstSec = 4, cutOnceAfterMs = 12_000) },
+            Case("okhttp-default-b6", minMs = 0) { FakePanel(it, burstSec = 6) },
+        )
         val args = InstrumentationRegistry.getArguments()
         val shard = args.getString("shard")?.toIntOrNull() ?: 0
         val shards = args.getString("shards")?.toIntOrNull() ?: 1
+        if (shard == 0) control()
         cases.filterIndexed { i, _ -> i % shards == shard }.forEach { c ->
             try { run(c) } catch (t: Throwable) { Log.e(TAG, "${c.name} failed", t) }
         }
+    }
+
+    /** A plain ExoPlayer, none of the app's code, on the same picture and the emulator's own decoder. */
+    private fun control() {
+        val panel = FakePanel(seconds)
+        val reader = ImageReader.newInstance(320, 240, ImageFormat.PRIVATE, 5)
+        reader.setOnImageAvailableListener({ r -> runCatching { r.acquireLatestImage()?.close() } }, main)
+        val p = onMain {
+            androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build().apply {
+                setVideoSurface(reader.surface)
+                setMediaItem(androidx.media3.common.MediaItem.fromUri("${panel.base}/live/u/p/1.ts"))
+                prepare(); play()
+            }
+        }
+        var decoder = ""
+        onMain {
+            p.addAnalyticsListener(object : AnalyticsListener {
+                override fun onVideoDecoderInitialized(t: AnalyticsListener.EventTime, name: String, a: Long, b: Long) { decoder = name }
+            })
+        }
+        repeat(12) {
+            Thread.sleep(1_000)
+            val n = onMain { "${p.currentPosition} v=${p.videoDecoderCounters?.renderedOutputBufferCount} a=${p.audioDecoderCounters?.renderedOutputBufferCount}" }
+            Log.i(TAG, "SUMMARY control $decoder $n")
+        }
+        onMain { p.release() }
+        panel.close(); reader.close()
     }
 
     private fun <T> onMain(block: () -> T): T {
@@ -80,6 +109,9 @@ class LiveLoopLab {
 
     private fun run(c: Case) {
         DecoderBlacklist.clear()
+        // Stops after a few frames here whoever plays it: see control().
+        DecoderBlacklist.add("c2.goldfish.h264.decoder")
+        tv.enktel.app.data.net.LineLimits.publish(c.line)
         val http = (ctx.applicationContext as EnktelApp).graph.streamHttp
         val panel = c.panel(seconds)
         val reader = ImageReader.newInstance(320, 240, ImageFormat.PRIVATE, 5)

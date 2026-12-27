@@ -185,6 +185,66 @@ class PlayerEngine(
     /** Every wait on the current stream, by cause. See [StallLog]. */
     private val stallLog = StallLog()
 
+    /** Every time the channel's connection was opened again. See [LiveRestarts]. */
+    private val restarts = LiveRestarts()
+
+    /**
+     * When the stream's connection last did anything: opened, or delivered
+     * bytes. `elapsedRealtime`, written on the loader thread; 0 before the
+     * first. The watchdog uses it to tell a dead line from a quiet one.
+     */
+    @Volatile
+    private var lastTransferAtMs = 0L
+
+    /** Watches the stream's own connections. Called on the loader threads. */
+    private val streamTransfers = object : androidx.media3.datasource.TransferListener {
+        override fun onTransferInitializing(
+            source: androidx.media3.datasource.DataSource,
+            dataSpec: androidx.media3.datasource.DataSpec,
+            isNetwork: Boolean,
+        ) = heard()
+
+        override fun onTransferStart(
+            source: androidx.media3.datasource.DataSource,
+            dataSpec: androidx.media3.datasource.DataSpec,
+            isNetwork: Boolean,
+        ) {
+            heard()
+            // One connection carries a raw channel, so each one that opens is
+            // the channel starting again. An HLS channel opens one for every
+            // segment, and those say nothing.
+            val url = dataSpec.uri.toString()
+            playerHandler.post {
+                if (isNetwork && url == lastUrl && playsOverOneConnection()) {
+                    restarts.onOpened(android.os.SystemClock.elapsedRealtime())
+                }
+            }
+        }
+
+        override fun onBytesTransferred(
+            source: androidx.media3.datasource.DataSource,
+            dataSpec: androidx.media3.datasource.DataSpec,
+            isNetwork: Boolean,
+            bytesTransferred: Int,
+        ) = heard()
+
+        override fun onTransferEnd(
+            source: androidx.media3.datasource.DataSource,
+            dataSpec: androidx.media3.datasource.DataSpec,
+            isNetwork: Boolean,
+        ) = Unit
+
+        private fun heard() {
+            lastTransferAtMs = android.os.SystemClock.elapsedRealtime()
+        }
+    }
+
+    /** A raw live channel: one endless response, rather than a playlist of segments. */
+    private fun playsOverOneConnection(): Boolean =
+        isLiveStream && !media3IsPacing() &&
+            currentCandidate?.mimeType != androidx.media3.common.MimeTypes.APPLICATION_M3U8 &&
+            lastUrl?.let { ZapPlan.isPlaylist(it) } == false
+
     // Download rate for films and series, from the VOD cache's network byte
     // counter. The bandwidth meter only reports when a transfer ends, and a
     // progressive film is one transfer that can last the whole evening, so
@@ -347,6 +407,7 @@ class PlayerEngine(
      *  say "reconnecting" rather than showing a bare spinner. */
     val reconnecting = MutableStateFlow(false)
 
+    @Volatile
     private var isLiveStream = false
     private var liveReconnects = 0
     private var playingSinceMs = 0L
@@ -436,6 +497,7 @@ class PlayerEngine(
         )
         val delayMs = (1000L shl minOf(liveReconnects - 1, 4)).coerceAtMost(16_000L)
         pendingReconnect?.let { playerHandler.removeCallbacks(it) }
+        restarts.onEnded(LiveRestarts.Cause.REFRESH)
         val reconnect = Runnable {
             try {
                 // Live re-joins at the edge. A film does not: the default
@@ -705,6 +767,10 @@ class PlayerEngine(
             // and its counter legitimately sits still, so it is not.
             videoReliable = true,
             audioReliable = !flags.offloadFor(isLiveStream),
+            bufferedMs = player.totalBufferedDuration.coerceAtLeast(0),
+            silentMs = lastTransferAtMs.let { at ->
+                if (at == 0L) 0L else (android.os.SystemClock.elapsedRealtime() - at).coerceAtLeast(0)
+            },
         )
     }
 
@@ -722,6 +788,7 @@ class PlayerEngine(
 
     private fun recover(r: PlaybackWatchdog.Decision.Recover) {
         android.util.Log.i("PlayerEngine", "watchdog: ${r.tier} on ${r.signal} (attempt ${r.attempt}, rescue ${r.rescue})")
+        if (r.tier != PlaybackWatchdog.Tier.RESYNC) restarts.onEnded(LiveRestarts.Cause.WATCHDOG)
         when (r.tier) {
             PlaybackWatchdog.Tier.RESYNC, PlaybackWatchdog.Tier.TIER_1 -> {
                 // Soft kick: the live edge on a channel, a small re-seek on a
@@ -900,6 +967,7 @@ class PlayerEngine(
             fileBitrate = fetchInfo?.let { StatsFormat.fileBitrate(it.totalBytes, player.duration) } ?: 0L,
             fetch = fetchInfo?.let { StatsFormat.fetch(it.connections, it.parallel, it.redirectReused) }.orEmpty(),
             stalls = stallLog.snapshot(nowMs),
+            restarts = restarts.snapshot(nowMs),
             live = isLiveStream,
         )
     }
@@ -1048,22 +1116,22 @@ class PlayerEngine(
         // OkHttp connections to get past per-connection bandwidth caps on
         // Xtream panels and CDNs; anything small or range-less degrades to a
         // single connection on its own. VodCache keeps what has been fetched
-        // so backward seeks and re-buffers do not re-download it. Live keeps
-        // the plain OkHttp source: segments are small, the window rolls, and
-        // nothing about a channel is worth keeping on disk.
+        // so backward seeks and re-buffers do not re-download it.
+        // Live: no SimpleCache, ever — a channel's segments are never read
+        // twice, and writing them would only wear a stick's eMMC and add
+        // I/O jitter. Optionally Android's own HttpEngine instead of
+        // OkHttp; see LiveHttpStack for what that gives up.
+        val liveUpstream = LiveHttpStack.factory(
+            context = context,
+            okHttp = httpFactory,
+            useHttpEngine = flags.httpEngineForLive,
+            maxConnections = tv.enktel.app.data.net.LineLimits.maxConnections,
+            userAgent = { streamUserAgent },
+        )
         val upstream: androidx.media3.datasource.DataSource.Factory = if (!plan.diskCache) {
-            // Live: no SimpleCache, ever — a channel's segments are never read
-            // twice, and writing them would only wear a stick's eMMC and add
-            // I/O jitter. Optionally Android's own HttpEngine instead of
-            // OkHttp; see LiveHttpStack for what that gives up.
-            LiveHttpStack.factory(
-                context = context,
-                okHttp = httpFactory,
-                useHttpEngine = flags.httpEngineForLive,
-                userAgent = { streamUserAgent },
-            )
+            liveUpstream
         } else {
-            VodCache.wrap(
+            val filmUpstream = VodCache.wrap(
                 context,
                 ParallelRangeDataSource.Factory(
                     calls,
@@ -1076,8 +1144,18 @@ class PlayerEngine(
                 ),
                 lowRam,
             )
+            // Asked per stream, not per engine. An engine built for films can
+            // be handed a channel: one opened while a film is still docked
+            // plays on the running engine (see PlaybackSession.engine). The
+            // cache files a channel under its address, and its address never
+            // changes, so every time the player opened it again it read the
+            // same first seconds back from disk.
+            androidx.media3.datasource.DataSource.Factory {
+                (if (isLiveStream) liveUpstream else filmUpstream).createDataSource()
+            }
         }
         val dataSourceFactory = DefaultDataSource.Factory(context, upstream)
+            .setTransferListener(streamTransfers)
 
         val extMode = AudioDecoding.extensionRendererMode(decoderMode)
         val renderers = DefaultRenderersFactory(context)
@@ -1488,6 +1566,26 @@ class PlayerEngine(
                 push()
             }
 
+            // What finished the channel's connection, for LiveRestarts. Media3
+            // opens the next one itself and reports nothing else.
+            override fun onLoadCompleted(
+                eventTime: AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+            ) {
+                if (playsOverOneConnection()) restarts.onEnded(LiveRestarts.Cause.PANEL_CLOSED)
+            }
+
+            override fun onLoadError(
+                eventTime: AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                error: java.io.IOException,
+                wasCanceled: Boolean,
+            ) {
+                if (playsOverOneConnection()) restarts.onEnded(LiveRestarts.causeOf(error))
+            }
+
             override fun onVideoDecoderInitialized(
                 eventTime: AnalyticsListener.EventTime,
                 decoderName: String,
@@ -1886,6 +1984,7 @@ class PlayerEngine(
         streamKey = url
         hasPlayedThisStream = false
         stallLog.beginStream(android.os.SystemClock.elapsedRealtime())
+        restarts.beginStream()
         triedFallback.value = false
         forcedMimeType = forceMimeType
         screenForcedMimeType = forceMimeType
@@ -1980,6 +2079,7 @@ class PlayerEngine(
         streamKey = urls.first()
         hasPlayedThisStream = false
         stallLog.beginStream(android.os.SystemClock.elapsedRealtime())
+        restarts.beginStream()
         candidateQueue = expanded.drop(1).toMutableList()
         candidateLive = live
         candidateStartMs = startPositionMs
@@ -2225,7 +2325,24 @@ class PlayerEngine(
         NO_RANGES,
         /** Ranges and length are both fine; this container just didn't publish
          *  an index. A different container from the same panel often will. */
-        CONTAINER,
+        CONTAINER;
+
+        companion object {
+            /**
+             * What the film's own request already said about seeking in [url],
+             * or null when it was not the last thing fetched.
+             *
+             * [ParallelRangeDataSource] asks for a range every time, so the
+             * answer to "does this server do ranges, and does it say how long
+             * the file is" arrives with the first frame.
+             */
+            fun from(fetch: ParallelRangeDataSource.FetchInfo, url: String): SeekSupport? = when {
+                fetch.uri != url -> null
+                !fetch.ranged -> NO_RANGES
+                fetch.totalBytes <= 0 -> NO_LENGTH
+                else -> CONTAINER
+            }
+        }
     }
 
     val seekSupport = MutableStateFlow(SeekSupport.UNKNOWN)
@@ -2261,11 +2378,31 @@ class PlayerEngine(
      *
      * The screenshot that prompted this showed a known duration (2:45:34) on
      * an unseekable item, which is exactly the TS-without-a-length shape.
+     *
+     * ### Asked without a second connection
+     *
+     * This used to send a request of its own for whatever was playing, live
+     * channels included. A raw `.ts` channel is never seekable, so every
+     * channel that started playing opened a second copy of itself, one with no
+     * end that nothing read or hung up. A line that allows one connection
+     * answers that by dropping the older copy, the one on screen. Media3 then
+     * plays out what it holds and opens the channel again from the start,
+     * without an error, and the panel hands out the same last segment: the
+     * viewer saw the first seconds of the channel, and then saw them again.
+     *
+     * A channel needs no asking, and a film's answer comes with its own first
+     * request. The extra request is left for a film whose bytes came from the
+     * disk cache, on a line with room for it.
      */
     private fun classifySeekSupport() {
         if (seekable) { seekSupport.value = SeekSupport.OK; return }
+        // A broadcast has no length. Nothing to ask.
+        if (isLiveStream) { seekSupport.value = SeekSupport.NO_LENGTH; return }
         if (seekSupport.value != SeekSupport.UNKNOWN) return
         val target = lastUrl ?: return
+        // A film's own first request already carried the answer.
+        SeekSupport.from(ParallelRangeDataSource.lastFetch, target)?.let { seekSupport.value = it; return }
+        if (!PlaybackPipeline.mayAskAboutSeeking(isLiveStream, tv.enktel.app.data.net.LineLimits.maxConnections)) return
         diagScope.launch {
             val verdict = try {
                 val req = okhttp3.Request.Builder()
@@ -2275,13 +2412,13 @@ class PlayerEngine(
                     .header("Accept-Encoding", "identity")
                     .get()
                     .build()
+                // Closed without reading the body: a server that ignores the
+                // range answers with the whole film.
                 http.newCall(req).execute().use { r ->
                     val contentRange = r.header("Content-Range").orEmpty()
                     val totalKnown = contentRange.substringAfterLast('/', "")
                         .trim().toLongOrNull()?.takeIf { it > 0 } != null ||
                         (r.header("Content-Length")?.toLongOrNull() ?: 0L) > 2L
-                    // Drain so the socket goes back to the pool clean.
-                    try { r.body.bytes() } catch (_: Throwable) {}
                     when {
                         r.code != 206 -> SeekSupport.NO_RANGES
                         !totalKnown -> SeekSupport.NO_LENGTH
@@ -2291,7 +2428,9 @@ class PlayerEngine(
             } catch (_: Throwable) {
                 SeekSupport.UNKNOWN
             }
-            seekSupport.value = verdict
+            // The answer is about [target]. Whatever has been opened since has
+            // its own.
+            if (lastUrl == target) seekSupport.value = verdict
         }
     }
 

@@ -122,6 +122,58 @@ class PlaybackWatchdogTest {
         assertNull(hit)
     }
 
+    /** Waiting for video, with [buffered] ms in hand and the line quiet for [silent] ms. */
+    private fun waiting(t: Long, buffered: Long = 0, silent: Long = 0) =
+        healthy(t).copy(state = State.BUFFERING, isPlaying = false, bufferedMs = buffered, silentMs = silent)
+
+    @Test
+    fun aChannelThatIsRefillingIsLeftAlone() {
+        // The "High" buffer waits for ten seconds of video after a stall, and a
+        // channel arrives no faster than it is broadcast. A timeout of ten
+        // seconds from the start of the wait restarted it just before it could
+        // play, and the restart began another wait.
+        val d = dog()
+        val hit = run(d, 0, 29) { t -> if (t <= 10) healthy(t) else waiting(t, buffered = (t - 11) * 950) }
+        assertNull(hit)
+    }
+
+    @Test
+    fun aChannelThatStopsRefillingIsRestarted() {
+        val d = dog()
+        // Fills for four seconds, then nothing more arrives.
+        val hit = run(d, 0, 60) { t ->
+            if (t <= 10) healthy(t) else waiting(t, buffered = (minOf(t, 15L) - 11) * 1_000)
+        }!!
+        assertEquals(25L, hit.first)
+        assertEquals(Signal.BUFFERING_TIMEOUT, (hit.second as Decision.Recover).signal)
+    }
+
+    @Test
+    fun aChannelThatNeverFinishesRefillingIsRestartedInTheEnd() {
+        val d = dog()
+        val hit = run(d, 0, 90) { t -> if (t <= 10) healthy(t) else waiting(t, buffered = (t - 11) * 600) }!!
+        assertEquals(41L, hit.first)
+    }
+
+    @Test
+    fun aDeadLineIsNotWaitedForOnceThePictureHasRunOut() {
+        // Nothing has arrived for fifteen seconds and the buffer has just run
+        // dry: this one is dead, and ten more seconds would not change that.
+        val d = dog()
+        val hit = run(d, 0, 60) { t ->
+            if (t <= 25) healthy(t).copy(silentMs = maxOf(0L, t - 10) * 1_000)
+            else waiting(t, silent = (t - 10) * 1_000)
+        }!!
+        assertEquals(28L, hit.first)
+        assertEquals(Signal.BUFFERING_TIMEOUT, (hit.second as Decision.Recover).signal)
+    }
+
+    @Test
+    fun aQuietLineIsLeftAloneWhileThePictureStillPlays() {
+        val d = dog()
+        assertNull(run(d, 0, 60) { t -> healthy(t).copy(silentMs = t * 1_000) })
+    }
+
     @Test
     fun livePositionStallFiresAfterFourSeconds() {
         val d = dog()

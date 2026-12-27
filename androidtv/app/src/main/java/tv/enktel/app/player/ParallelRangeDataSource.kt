@@ -144,6 +144,7 @@ class ParallelRangeDataSource private constructor(
             connections = connections,
             parallel = false,
             redirectReused = chunkUrl != dataSpec.uri.toString(),
+            ranged = first.code == 206,
         )
         if (connections > 1 && first.code == 206 && total > 0 && total - start >= minParallelBytes) {
             // Parallel mode. The first response is chunk 0.
@@ -382,6 +383,8 @@ class ParallelRangeDataSource private constructor(
         val parallel: Boolean = false,
         /** Requests go straight to where the panel redirected, skipping it. */
         val redirectReused: Boolean = false,
+        /** The server answered the range it was asked for (206) rather than sending the whole file. */
+        val ranged: Boolean = false,
     )
 
     companion object {

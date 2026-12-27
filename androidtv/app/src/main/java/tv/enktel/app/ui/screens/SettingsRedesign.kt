@@ -1697,7 +1697,7 @@ private fun AdvancedPage(graph: AppGraph, scope: CoroutineScope) {
         SettingsDivider()
         SettingsSwitchRow(
             title = "HTTP/3 for live TV",
-            subtitle = "Android 14 and later. Skips EnkTel's one-connection safety, so not for single-connection lines.",
+            subtitle = "Android 14 and later. Has no effect on a line that allows one connection.",
             checked = pbFlags.httpEngineForLive,
             onCheckedChange = { scope.launch { graph.settings.setHttpEngineForLive(it) } },
         )

@@ -40,10 +40,37 @@ object PlaybackPipeline {
     /** VOD back buffer on a low-RAM device: enough for a short skip back. */
     const val LOW_RAM_VOD_BACK_BUFFER_MS = 10_000
 
-    /** Live HTTP timeouts, seconds. A dead live socket should fail in seconds. */
+    /**
+     * Live HTTP timeouts, seconds.
+     *
+     * The read timeout is how long a channel's connection may be silent before
+     * the app hangs up on it, and silence is normal: a panel cuts a channel
+     * into segments and hands each one over in one go, so on a fast link the
+     * line is quiet for most of a segment. Ten seconds is the usual segment
+     * and some panels run longer. It was 12 s in 1.112.0, which left two
+     * seconds for everything else, and a hang-up is not cheap: Media3 opens the
+     * channel again from the start, and the panel hands out the last segment
+     * again.
+     *
+     * A socket that really is dead does not wait this long. The picture runs
+     * out first, and [PlaybackWatchdog] restarts a channel that has been
+     * buffering for ten seconds with nothing arriving.
+     */
     const val LIVE_CONNECT_TIMEOUT_S = 8L
-    const val LIVE_READ_TIMEOUT_S = 12L
+    const val LIVE_READ_TIMEOUT_S = 30L
     const val LIVE_WRITE_TIMEOUT_S = 10L
+
+    /**
+     * Whether the app may send a request of its own for the stream being
+     * played, to find out why it cannot be seeked.
+     *
+     * Never for a channel, and never on a line that allows one connection: the
+     * panel answers a second request for the stream by dropping the first. See
+     * PlayerEngine.classifySeekSupport.
+     *
+     * @param maxConnections the line's published cap, 0 when it publishes none
+     */
+    fun mayAskAboutSeeking(live: Boolean, maxConnections: Int): Boolean = !live && maxConnections != 1
 
     data class Plan(
         /** Wrap the source in the shared SimpleCache. Never for live. */

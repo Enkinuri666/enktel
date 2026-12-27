@@ -31,6 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        code: [old, new]
         shard: [0, 1, 2]
     defaults:
       run:
@@ -63,6 +64,14 @@ jobs:
             -b:v 200k -maxrate 220k -bufsize 200k -c:a aac -b:a 64k -ac 2 \
             -f segment -segment_time 1 -segment_format mpegts app/src/androidTest/assets/live/s%03d.ts
           ls app/src/androidTest/assets/live | wc -l
+
+      - name: Put the released player back
+        if: matrix.code == 'old'
+        run: |
+          git fetch -q --depth=1 origin 49bff28a7983eed3a0f8367b7dbd2e7c7bfd0d71
+          git checkout -q 49bff28a7983eed3a0f8367b7dbd2e7c7bfd0d71 -- app/src/main
+          git diff --cached --stat
+          rm app/src/main/java/tv/enktel/app/player/LiveRestarts.kt app/src/androidTest/java/tv/enktel/app/playback/LiveChannelTest.kt
 
       - name: Build
         run: ./gradlew :app:assembleMobileDebug :app:assembleMobileDebugAndroidTest --no-daemon

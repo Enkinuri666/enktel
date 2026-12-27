@@ -41,6 +41,8 @@ class FakePanel(
      * the first viewer, and again this long after each time it is cut off.
      */
     private val otherDeviceEveryMs: Long = 0,
+    /** Cut every open stream once, this long after the first one starts: a real dropout. */
+    private val cutOnceAfterMs: Long = 0,
 ) {
     enum class OverLimit {
         /** Ends the oldest stream properly: the player sees the end of the file. */
@@ -113,6 +115,16 @@ class FakePanel(
                     Thread.sleep(otherDeviceEveryMs)
                     if (!closed) otherDevice()
                 }
+            }
+        }
+    }
+
+    init {
+        if (cutOnceAfterMs > 0) {
+            thread(isDaemon = true, name = "dropout") {
+                while (!closed && streams.isEmpty()) Thread.sleep(50)
+                Thread.sleep(cutOnceAfterMs)
+                streams.toList().filter { it.endedAtMs < 0 }.forEach { it.kill = OverLimit.RESET_OLDEST }
             }
         }
     }
