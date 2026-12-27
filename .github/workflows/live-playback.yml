@@ -1,0 +1,85 @@
+name: Live playback on an emulator
+
+# Plays a live channel through the app's real player engine, on an emulator,
+# against a local server that behaves like an Xtream panel: slow redirect, a
+# burst of the last few seconds, then the broadcast at the rate it happens, and
+# a line that allows one connection. See app/src/androidTest.
+#
+# The unit tests cover the decisions; this covers what the player, OkHttp and a
+# panel do to each other, which is where a channel that loops its first few
+# seconds comes from.
+
+on:
+  push:
+    branches: ['fix/live-*']
+    paths:
+      - 'androidtv/**'
+      - '.github/workflows/live-playback.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: live-playback-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: androidtv
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK 37.1
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.1" "build-tools;37.0.0"
+        working-directory: .
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Four minutes of test picture, cut into one-second pieces that join up
+      # into one continuous MPEG-TS. Made here rather than committed.
+      - name: Make the test channel
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          mkdir -p app/src/androidTest/assets/live
+          ffmpeg -v error -f lavfi -i "testsrc2=size=320x240:rate=25" \
+            -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 240 \
+            -c:v libx264 -preset veryfast -profile:v main -g 25 -keyint_min 25 -sc_threshold 0 \
+            -b:v 200k -maxrate 220k -bufsize 200k -c:a aac -b:a 64k -ac 2 \
+            -f segment -segment_time 1 -segment_format mpegts app/src/androidTest/assets/live/s%03d.ts
+          ls app/src/androidTest/assets/live | wc -l
+
+      - name: Build
+        run: ./gradlew :app:assembleMobileDebug :app:assembleMobileDebugAndroidTest --no-daemon
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Play
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: aosp_atd
+          arch: x86_64
+          profile: pixel
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          working-directory: androidtv
+          script: bash ../.github/scripts/live-playback.sh
