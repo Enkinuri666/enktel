@@ -26,14 +26,15 @@ jobs:
           OUT="$RUNNER_TEMP/shots"; mkdir -p "$OUT"
           ./gradlew :app:testTvDebugUnitTest :app:testMobileDebugUnitTest --no-daemon --continue \
             -Penktel.shots=1 "-Penktel.shots.dir=$OUT" -Penktel.shots.settle=120 \
-            --tests '*ScreenshotCaptureTest.home*' --tests '*ScreenshotCaptureTest.shell*' || echo "some shots failed"
+            --tests '*ScreenshotCaptureTest' || echo "some shots failed"
           ls -la "$OUT"
       - name: Commit small copies to this branch
         working-directory: .
         run: |
+          pip install -q pillow
           mkdir -p tmp-shots
           for f in "$RUNNER_TEMP"/shots/home-bigscreen*.png "$RUNNER_TEMP"/shots/shell-bigscreen*.png "$RUNNER_TEMP"/shots/home-mobile.png; do
-            [ -f "$f" ] && convert "$f" -resize 1280x1280 -quality 80 "tmp-shots/$(basename "${f%.png}").jpg"
+            [ -f "$f" ] && python3 -c "import sys;from PIL import Image;im=Image.open(sys.argv[1]).convert('RGB');im.thumbnail((1280,1280));im.save(sys.argv[2],quality=80)" "$f" "tmp-shots/$(basename "${f%.png}").jpg"
           done
           git config user.name "enktel-shots"; git config user.email "actions@users.noreply.github.com"
           git add tmp-shots && git commit -q -m "Temporary renders [skip ci]" && git push origin HEAD:${{ github.ref_name }}
