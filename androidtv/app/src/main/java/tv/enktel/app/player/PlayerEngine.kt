@@ -1438,7 +1438,7 @@ class PlayerEngine(
         val mediaSourceFactory = HlsAwareMediaSourceFactory(
             fallback = DefaultMediaSourceFactory(
                 dataSourceFactory,
-                WholeFrameExtractors(extractors, plan.tsPayloadFlags, tsCaptionFormats, plan.tsTimestampSearchBytes),
+                extractors.setTsExtractorFlags(plan.tsPayloadFlags or 8),
             ),
             dataSourceFactory = dataSourceFactory,
             hlsPayloadFlags = plan.hlsPayloadFlags,

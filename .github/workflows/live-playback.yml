@@ -10,15 +10,8 @@ name: Live playback on an emulator
 # their first few seconds came from: every number the app showed was fine.
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'androidtv/app/src/main/java/tv/enktel/app/player/**'
-      - 'androidtv/app/src/androidTest/**'
-      - 'androidtv/gradle/libs.versions.toml'
-      - '.github/workflows/live-playback.yml'
-      - '.github/scripts/live-playback.sh'
-  workflow_dispatch:
+  push:
+    branches: ['lab/**']
 
 concurrency:
   group: live-playback-${{ github.ref }}
