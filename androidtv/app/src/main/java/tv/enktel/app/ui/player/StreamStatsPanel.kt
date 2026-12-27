@@ -195,25 +195,30 @@ fun VodStatsOverlay(
         }
 
         // ---- What the player did about it ----
-        val w = d.watchdog
-        val watchdogText = buildString {
-            append(phaseLabel(w.phase))
-            if (w.recoveries > 0) append("  ·  ${w.recoveries} recover" + if (w.recoveries == 1) "y" else "ies")
-            w.lastSignal?.let { append("  ·  last: ${signalLabel(it)}") }
-        }
-        StatLine(
-            "Watchdog",
-            watchdogText,
-            valueColor = when (w.phase) {
-                PlaybackWatchdog.Phase.DEGRADED, PlaybackWatchdog.Phase.RECOVERING -> EnktelBlue
-                PlaybackWatchdog.Phase.FAILED -> EnktelLive
-                else -> Color.White
-            },
-        )
+        WatchdogLine(d.watchdog)
         if (d.blacklistedDecoders.isNotEmpty()) {
             StatLine("Skipped decoders", d.blacklistedDecoders.joinToString(", "))
         }
     }
+}
+
+/** What [PlaybackWatchdog] is doing, and what it last saw. Shared with the live overlay. */
+@Composable
+fun WatchdogLine(w: PlaybackWatchdog.Snapshot) {
+    val text = buildString {
+        append(phaseLabel(w.phase))
+        if (w.recoveries > 0) append("  ·  ${w.recoveries} recover" + if (w.recoveries == 1) "y" else "ies")
+        w.lastSignal?.let { append("  ·  last: ${signalLabel(it)}") }
+    }
+    StatLine(
+        "Watchdog",
+        text,
+        valueColor = when (w.phase) {
+            PlaybackWatchdog.Phase.DEGRADED, PlaybackWatchdog.Phase.RECOVERING -> EnktelBlue
+            PlaybackWatchdog.Phase.FAILED -> EnktelLive
+            else -> Color.White
+        },
+    )
 }
 
 @Composable

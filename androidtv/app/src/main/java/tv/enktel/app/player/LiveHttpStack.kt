@@ -29,19 +29,33 @@ import java.util.concurrent.Executors
  *    [PlaybackNetTelemetry].
  *
  * So it is for testing against a known HTTP/3 source, not for a line capped
- * at one connection. VOD never uses it: the multi-connection range reader and
- * the disk cache are built on OkHttp.
+ * at one connection, and [allowedOn] holds it to that: the switch used to be
+ * honoured on any line, with only the text beside it saying not to. VOD never
+ * uses it: the multi-connection range reader and the disk cache are built on
+ * OkHttp.
  */
 @UnstableApi
 object LiveHttpStack {
+
+    /**
+     * Whether the experimental stack may carry a channel on this line.
+     *
+     * Not on a line that allows one connection: without
+     * [PlaybackCalls] nothing makes sure the old channel has let go before the
+     * next one asks, and the panel answers the overlap by dropping one of them.
+     *
+     * @param maxConnections the line's published cap, 0 when it publishes none
+     */
+    fun allowedOn(maxConnections: Int): Boolean = maxConnections != 1
 
     fun factory(
         context: Context,
         okHttp: DataSource.Factory,
         useHttpEngine: Boolean,
+        maxConnections: Int,
         userAgent: () -> String,
     ): DataSource.Factory {
-        if (!useHttpEngine) return okHttp
+        if (!useHttpEngine || !allowedOn(maxConnections)) return okHttp
         // The check is written out here, not behind a helper, so lint can see
         // it guards the call below.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
@@ -64,5 +78,9 @@ object LiveHttpStack {
             .build()
         return HttpEngineDataSource.Factory(engine, Executors.newSingleThreadExecutor())
             .setUserAgent(userAgent)
+            // Media3's own default is 8 s of silence, shorter than the ten
+            // seconds of video a panel sends at a time. See LIVE_READ_TIMEOUT_S.
+            .setConnectionTimeoutMs((PlaybackPipeline.LIVE_CONNECT_TIMEOUT_S * 1_000).toInt())
+            .setReadTimeoutMs((PlaybackPipeline.LIVE_READ_TIMEOUT_S * 1_000).toInt())
     }
 }

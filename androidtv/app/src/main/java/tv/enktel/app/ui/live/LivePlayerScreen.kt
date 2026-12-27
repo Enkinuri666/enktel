@@ -844,6 +844,7 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
             val actualContainer by engine.activeContainer.collectAsStateWithLifecycle()
             StatsOverlay(
                 engine.stats,
+                engine.diagnostics,
                 // The container actually playing, not just the setting — they
                 // differ whenever the resolver falls back from the chosen format.
                 actualContainer.ifBlank { if (streamFormat == "ts") "MPEG-TS" else "HLS" },
@@ -1389,10 +1390,12 @@ private fun MobileLiveHud(
 @Composable
 private fun StatsOverlay(
     statsFlow: kotlinx.coroutines.flow.StateFlow<StreamStats>,
+    diagnosticsFlow: kotlinx.coroutines.flow.StateFlow<tv.enktel.app.player.PlaybackDiagnostics>,
     format: String,
     modifier: Modifier,
 ) {
     val s by statsFlow.collectAsStateWithLifecycle()
+    val d by diagnosticsFlow.collectAsStateWithLifecycle()
     // The frame and the number formats are shared with the films and series
     // overlay (VodStatsOverlay), so the two read as one tool.
     tv.enktel.app.ui.player.StatsPanel(modifier) {
@@ -1422,6 +1425,15 @@ private fun StatsOverlay(
             color = if (s.rebuildingCushion) EnktelBlue else Color.White,
             fontSize = 12.sp,
         )
+        // How often the channel had to be opened again, and why. Media3 does it
+        // without an error, so a channel that kept starting over used to show
+        // nothing here at all. See LiveRestarts.
+        Text(
+            "Restarts  ${tv.enktel.app.player.LiveRestarts.describe(d.restarts)}",
+            color = if (d.restarts.recent > 0) tv.enktel.app.ui.theme.EnktelLive else Color.White,
+            fontSize = 12.sp,
+        )
+        tv.enktel.app.ui.player.WatchdogLine(d.watchdog)
         Text("Dropped frames  ${s.droppedFrames}", color = Color.White, fontSize = 12.sp)
         Text("Decoder  ${s.decoder.ifBlank { "—" }}  ·  ${format.uppercase()}", color = Color.White, fontSize = 12.sp)
         // Network health, surfaced straight from the shared OkHttp

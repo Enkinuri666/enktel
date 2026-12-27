@@ -26,9 +26,10 @@ android {
         applicationId = "tv.enktel.app"
         minSdk = 23
         targetSdk = 36
-        versionCode = 249
-        versionName = "1.113.0"
+        versionCode = 250
+        versionName = "1.113.1"
         vectorDrawables { useSupportLibrary = true }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // These must be the host *this* Next.js app deploys to, which is
         // enktel.tv. watch.enktel.tv is a different property — the browser
@@ -355,6 +356,12 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.androidx.test.ext.junit)
     debugImplementation(libs.compose.ui.test.manifest)
+
+    // Live playback against a local, Xtream-shaped panel, on an emulator. See
+    // .github/workflows/live-playback.yml; the APK build never runs these.
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
 
 // Room's KSP tasks must not run at the same time as each other.
