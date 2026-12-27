@@ -1,20 +1,23 @@
 name: Live playback on an emulator
 
-# Plays a live channel through the app's real player engine, on an emulator,
+# Plays live channels through the app's real player engine, on an emulator,
 # against a local server that behaves like an Xtream panel: slow redirect, a
 # burst of the last few seconds, then the broadcast at the rate it happens, and
 # a line that allows one connection. See app/src/androidTest.
 #
-# The unit tests cover the decisions; this covers what the player, OkHttp and a
-# panel do to each other, which is where a channel that loops its first few
-# seconds comes from.
+# The unit tests cover the decisions; this covers what the player, the network
+# stack and a panel do to each other. That is where channels that kept playing
+# their first few seconds came from: every number the app showed was fine.
 
 on:
-  push:
-    branches: ['fix/live-*']
+  pull_request:
+    branches: [main]
     paths:
-      - 'androidtv/**'
+      - 'androidtv/app/src/main/java/tv/enktel/app/player/**'
+      - 'androidtv/app/src/androidTest/**'
+      - 'androidtv/gradle/libs.versions.toml'
       - '.github/workflows/live-playback.yml'
+      - '.github/scripts/live-playback.sh'
   workflow_dispatch:
 
 concurrency:
@@ -28,11 +31,6 @@ jobs:
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        code: [old, new]
-        shard: [0, 1, 2]
     defaults:
       run:
         working-directory: androidtv
@@ -65,14 +63,6 @@ jobs:
             -f segment -segment_time 1 -segment_format mpegts app/src/androidTest/assets/live/s%03d.ts
           ls app/src/androidTest/assets/live | wc -l
 
-      - name: Put the released player back
-        if: matrix.code == 'old'
-        run: |
-          git fetch -q --depth=1 origin 49bff28a7983eed3a0f8367b7dbd2e7c7bfd0d71
-          git checkout -q 49bff28a7983eed3a0f8367b7dbd2e7c7bfd0d71 -- app/src/main
-          git diff --cached --stat
-          rm app/src/main/java/tv/enktel/app/player/LiveRestarts.kt app/src/androidTest/java/tv/enktel/app/playback/LiveChannelTest.kt
-
       - name: Build
         run: ./gradlew :app:assembleMobileDebug :app:assembleMobileDebugAndroidTest --no-daemon
 
@@ -95,4 +85,4 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: androidtv
-          script: bash ../.github/scripts/live-playback.sh ${{ matrix.shard }} 3
+          script: bash ../.github/scripts/live-playback.sh

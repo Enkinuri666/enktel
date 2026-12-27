@@ -57,9 +57,13 @@ class PlaybackPipelineTest {
     }
 
     @Test
-    fun accessUnitDetectionEverywhere() {
-        for (p in listOf(live(), vod())) {
-            assertEquals(PlaybackPipeline.FLAG_DETECT_ACCESS_UNITS, p.tsPayloadFlags and PlaybackPipeline.FLAG_DETECT_ACCESS_UNITS)
+    fun framesAreNeverCutAtTheSlicesOfAMarkedStream() {
+        // On, this flag hands a decoder each frame in pieces, and hardware
+        // decoders freeze on it. Streams without markers are found by looking;
+        // see WholeFrameExtractors.
+        for (p in listOf(live(), vod(), live(lowRam = true))) {
+            assertEquals(0, p.tsPayloadFlags and PlaybackPipeline.FLAG_DETECT_ACCESS_UNITS)
+            assertEquals(0, p.hlsPayloadFlags and PlaybackPipeline.FLAG_DETECT_ACCESS_UNITS)
         }
     }
 

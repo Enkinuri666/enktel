@@ -77,7 +77,9 @@ class LiveChannelTest {
         assertEquals("one dropout, one restart: $r", 2, r.streams.size)
         assertEquals(1, r.restarts.count)
         assertEquals(LiveRestarts.Cause.CONNECTION_LOST, r.restarts.lastCause)
-        assertMovedOn(r, atLeastSec = 30)
+        // A panel starts a new connection with its last segment again, so one
+        // dropout may repeat up to one segment, once.
+        assertMovedOn(r, atLeastSec = 30, replayedUpToMs = 10_000)
     }
 
     @Test fun aChannelOnAnEngineBuiltForFilmsDoesNotReplayItself() {
@@ -87,9 +89,9 @@ class LiveChannelTest {
         assertMovedOn(r, atLeastSec = 26)
     }
 
-    private fun assertMovedOn(r: Report, atLeastSec: Int) {
+    private fun assertMovedOn(r: Report, atLeastSec: Int, replayedUpToMs: Long = 2_000) {
         assertNull("gave up: $r", r.error)
-        assertTrue("the channel played the same seconds again: $r", r.replayedMs < 2_000)
+        assertTrue("the channel played the same seconds again: $r", r.replayedMs < replayedUpToMs)
         assertTrue("the channel got no further than ${r.reachedMs / 1000}s: $r", r.reachedMs >= atLeastSec * 1000L)
     }
 
@@ -113,9 +115,8 @@ class LiveChannelTest {
         line: Int = 1,
     ): Report {
         DecoderBlacklist.clear()
-        // The emulator's own H.264 decoder stops after a few frames, which the
-        // freeze watchdog answers, rightly, with a restart.
-        DecoderBlacklist.add("c2.goldfish.h264.decoder")
+        // Cleared so the picture goes to the emulator's hardware decoder, which
+        // stops dead when it is handed a frame in pieces. That is the point.
         LineLimits.publish(line)
         val http = (ctx.applicationContext as EnktelApp).graph.streamHttp
         val reader = ImageReader.newInstance(320, 240, ImageFormat.PRIVATE, 5)
@@ -160,7 +161,7 @@ class LiveChannelTest {
     }
 
     private companion object {
-        const val TAG = "LOOPLAB"
+        const val TAG = "LiveChannelTest"
         const val STEP_MS = 250L
     }
 }

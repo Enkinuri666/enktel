@@ -104,12 +104,14 @@ object PlaybackPipeline {
         parallelCeiling: Int,
         nonIdrOnLive: Boolean = true,
     ): Plan {
-        // Access-unit detection always: it finds real frame boundaries, which
-        // is what keeps audio and video together on a TS with unreliable PTS.
+        // Never access-unit detection. Media3 says to leave it off for a
+        // stream that marks its own frames, and nearly all of them do; on, it
+        // cuts every frame into pieces and hardware decoders freeze on them.
+        // A raw stream without the marks is found out by looking: see
+        // WholeFrameExtractors.
         // Non-IDR keyframes on live only: joining mid-GOP is instant on a
         // channel and macroblocked mush on a film. See PlayerEngine.
-        val ts = FLAG_DETECT_ACCESS_UNITS or
-            if (live && nonIdrOnLive) FLAG_ALLOW_NON_IDR_KEYFRAMES else 0
+        val ts = if (live && nonIdrOnLive) FLAG_ALLOW_NON_IDR_KEYFRAMES else 0
         return Plan(
             diskCache = !live,
             parallelConnections = if (live) 1 else ConnectionSlot.playbackConnections(

@@ -10,13 +10,10 @@ adb install -r -g "$apk"
 adb install -r -g "$tests"
 adb logcat -G 16M
 adb logcat -c
-# The tests run once; the exploration is split over the shards.
-only=()
-[ "${1:-0}" = 0 ] || only=(-e class tv.enktel.app.playback.LiveLoopLab)
-adb shell am instrument -w -r "${only[@]}" -e shard "${1:-0}" -e shards "${2:-1}" \
+adb shell am instrument -w -r \
   tv.enktel.app.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/instrument.txt
 echo "--- what happened ---"
-adb logcat -d -v raw -s LOOPLAB:I
+adb logcat -d -v raw -s LiveChannelTest:I
 echo "--- engine ---"
 adb logcat -d -v time -s PlayerEngine:I | tail -200
 grep -q '^OK (' /tmp/instrument.txt

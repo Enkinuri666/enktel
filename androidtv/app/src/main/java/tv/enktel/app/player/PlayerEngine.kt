@@ -239,6 +239,14 @@ class PlayerEngine(
         }
     }
 
+    /**
+     * Count this app's own restart of an HLS channel. A raw channel's are
+     * counted where its connection opens, whoever asked for it.
+     */
+    private fun countPlaylistRestart() {
+        if (isLiveStream && !playsOverOneConnection()) restarts.onOpened(android.os.SystemClock.elapsedRealtime())
+    }
+
     /** A raw live channel: one endless response, rather than a playlist of segments. */
     private fun playsOverOneConnection(): Boolean =
         isLiveStream && !media3IsPacing() &&
@@ -500,6 +508,7 @@ class PlayerEngine(
         restarts.onEnded(LiveRestarts.Cause.REFRESH)
         val reconnect = Runnable {
             try {
+                countPlaylistRestart()
                 // Live re-joins at the edge. A film does not: the default
                 // position of a file is zero, and seeking there is how a
                 // forty-minute-in stall used to restart the opening titles.
@@ -825,6 +834,7 @@ class PlayerEngine(
                         }
                         if (next != null) {
                             triedFallback.value = true
+                            countPlaylistRestart()
                             recoveryAttempt++
                             playInternal(next, candidateLive || isLiveStream, resumeStartMs(), candidateSubUrl, isRecovery = true)
                             watchdog.onRecoveryApplied(System.currentTimeMillis())
@@ -852,6 +862,7 @@ class PlayerEngine(
         val restart = Runnable {
             pendingRecovery = null
             try {
+                countPlaylistRestart()
                 recoveryAttempt++
                 playInternal(candidate, live, at, candidateSubUrl, isRecovery = true)
                 watchdog.onRecoveryApplied(System.currentTimeMillis())
@@ -1304,6 +1315,13 @@ class PlayerEngine(
         // picked up on the third attempt. `initialCandidate` pins the MIME
         // type for known container extensions so that sniffing is skipped
         // entirely for .mkv/.webm.
+        val tsCaptionFormats = if (live && ClosedCaptions.enabled(captionMode)) {
+            ClosedCaptions.TS_CAPTION_MIME_TYPES.map { mime ->
+                androidx.media3.common.Format.Builder().setSampleMimeType(mime).build()
+            }
+        } else {
+            emptyList()
+        }
         val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
             // Approximate seeking in audio-only streams, and *only* those.
             //
@@ -1373,10 +1391,9 @@ class PlayerEngine(
             // start and nothing to gain from skipping it; the file is not going
             // anywhere while the extractor finds it.
             //
-            // FLAG_DETECT_ACCESS_UNITS stays on both: it makes the extractor
-            // find real frame boundaries rather than guess them, which is the
-            // thing that stops audio and video drifting apart on a TS with no
-            // reliable PTS.
+            // FLAG_DETECT_ACCESS_UNITS is on neither. It used to be on both,
+            // and it cut every frame of a normal stream into pieces; see
+            // WholeFrameExtractors, which wraps this factory below.
             // The flags themselves come from PlaybackPipeline, which applies the
             // same ones to HLS segments — HLS used to get none of them. There
             // is deliberately no FLAG_OVERRIDE_CAPTION_DESCRIPTORS; see the
@@ -1412,24 +1429,17 @@ class PlayerEngine(
             // Live only: a VOD container's descriptors are usually intact, and
             // adding fallback formats there would put empty caption entries in a
             // subtitle picker that already has real tracks in it.
-            .apply {
-                if (live && ClosedCaptions.enabled(captionMode)) {
-                    setTsSubtitleFormats(
-                        ClosedCaptions.TS_CAPTION_MIME_TYPES.map { mime ->
-                            androidx.media3.common.Format.Builder()
-                                .setSampleMimeType(mime)
-                                .build()
-                        },
-                    )
-                }
-            }
+            .setTsSubtitleFormats(tsCaptionFormats)
         // HLS gets its own factory, with the TS flags above. DefaultMediaSourceFactory
         // only hands `extractors` to progressive media, so every .m3u8 channel
         // used to play its segments with payload flags zero. See
         // HlsAwareMediaSourceFactory. DRM and the load-error policy below are
         // set on the wrapper, which applies them to both factories.
         val mediaSourceFactory = HlsAwareMediaSourceFactory(
-            fallback = DefaultMediaSourceFactory(dataSourceFactory, extractors),
+            fallback = DefaultMediaSourceFactory(
+                dataSourceFactory,
+                WholeFrameExtractors(extractors, plan.tsPayloadFlags, tsCaptionFormats, plan.tsTimestampSearchBytes),
+            ),
             dataSourceFactory = dataSourceFactory,
             hlsPayloadFlags = plan.hlsPayloadFlags,
             chunkless = plan.hlsChunklessPreparation,
@@ -1769,6 +1779,7 @@ class PlayerEngine(
                 }
                 when (state) {
                     Player.STATE_READY -> {
+                        if (!hasPlayedThisStream) countPlaylistRestart() // the first one is tuning in
                         hasPlayedThisStream = true
                         retries = 0
                         error.value = null
