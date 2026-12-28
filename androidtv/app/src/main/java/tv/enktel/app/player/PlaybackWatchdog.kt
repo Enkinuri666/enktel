@@ -36,8 +36,10 @@ import kotlin.random.Random
  * usually works and is invisible:
  *
  *  1. **Tier 1, soft kick.** Re-seek: the live edge on a channel, the current
- *     position on a film. Clears segment drift and a pinned PTS without
- *     touching the connection.
+ *     position on a film. Clears segment drift and a pinned PTS. On an HLS
+ *     channel and on a film the connection is not touched. A raw MPEG-TS
+ *     channel has nowhere to seek to, so there Media3 drops the connection and
+ *     opens the channel again: a restart, and counted as one in [LiveRestarts].
  *  2. **Tier 2, clean restart.** Stop, cancel this stream's HTTP calls, clear
  *     and re-prepare the same source. Backed off with jitter so a struggling
  *     panel is not hammered, and bounded so a dead channel is eventually
@@ -74,8 +76,30 @@ class PlaybackWatchdog(
         val audioStallMs: Long = 4_000,
         /** A live playhead not advancing while READY and playing. */
         val positionStallMs: Long = 4_000,
-        /** Continuous BUFFERING with playWhenReady, on live. */
+        /**
+         * BUFFERING with playWhenReady on live, with the buffer not filling.
+         *
+         * Counted from the last time the buffer grew, not from when buffering
+         * began. A channel arrives at the speed it is broadcast, so refilling
+         * the ten seconds the "High" buffer asks for takes ten seconds of
+         * waiting. Counted from the start, this restarted the channel in the
+         * second it was about to play, and threw away what it had waited for.
+         */
         val liveBufferingTimeoutMs: Long = 10_000,
+        /** BUFFERING on live that ends in a restart even while the buffer creeps up. */
+        val liveBufferingCeilingMs: Long = 30_000,
+        /** How much more buffer counts as filling. */
+        val bufferGrowthMs: Long = 500,
+        /**
+         * A live connection this quiet while the picture waits is dead.
+         *
+         * Only while buffering: a panel that sends a segment at a time is
+         * quiet for most of every segment, and hanging up on a channel that is
+         * still playing out the last one is what made it loop.
+         */
+        val liveSilenceMs: Long = 15_000,
+        /** Buffering for less than this is not yet a stall, however quiet the line. */
+        val liveSilenceGraceMs: Long = 2_000,
         /**
          * Continuous BUFFERING on a film. Longer than live on purpose: a VOD
          * buffer is deep, and a long refill on a throttled panel is not yet a
@@ -128,6 +152,10 @@ class PlaybackWatchdog(
          * the DSP at once and the counter legitimately sits still.
          */
         val audioReliable: Boolean = true,
+        /** What is buffered ahead of the playhead. */
+        val bufferedMs: Long = 0,
+        /** Since the stream's connection last delivered anything; 0 when it just did or it is not known. */
+        val silentMs: Long = 0,
     )
 
     enum class State { IDLE, BUFFERING, READY, ENDED }
@@ -207,6 +235,8 @@ class PlaybackWatchdog(
     private var lastPosition = Long.MIN_VALUE
     private var lastPositionMoveMs = 0L
     private var bufferingSinceMs = 0L
+    private var bufferGrewAtMs = 0L
+    private var bufferMarkMs = 0L
     private var windowStartMs = 0L
     private var windowStartDropped = -1L
     private var stormWindows = 0
@@ -259,13 +289,22 @@ class PlaybackWatchdog(
         forgetIfClean(s)
 
         if (s.state == State.BUFFERING) {
-            if (bufferingSinceMs == 0L) bufferingSinceMs = s.nowMs
+            if (bufferingSinceMs == 0L) {
+                bufferingSinceMs = s.nowMs
+                bufferGrewAtMs = s.nowMs
+                bufferMarkMs = s.bufferedMs
+            } else if (s.bufferedMs >= bufferMarkMs + config.bufferGrowthMs) {
+                bufferGrewAtMs = s.nowMs
+                bufferMarkMs = s.bufferedMs
+            } else if (s.bufferedMs < bufferMarkMs) {
+                // Emptied by a restart inside the player. Measure from here,
+                // without calling it growth.
+                bufferMarkMs = s.bufferedMs
+            }
             // Counters do not move while buffering, by definition. Re-arm them
             // so the first second after buffering is not read as a freeze.
             rearmCounters(s)
-            val timeout = if (s.live) config.liveBufferingTimeoutMs else config.vodBufferingTimeoutMs
-            if (s.nowMs - bufferingSinceMs >= timeout) return escalate(s, Signal.BUFFERING_TIMEOUT)
-            return Decision.None
+            return if (bufferingTooLong(s)) escalate(s, Signal.BUFFERING_TIMEOUT) else Decision.None
         }
         bufferingSinceMs = 0L
 
@@ -340,6 +379,14 @@ class PlaybackWatchdog(
             }
         }
         return Decision.None
+    }
+
+    private fun bufferingTooLong(s: Sample): Boolean {
+        val waited = s.nowMs - bufferingSinceMs
+        if (!s.live) return waited >= config.vodBufferingTimeoutMs
+        return s.nowMs - bufferGrewAtMs >= config.liveBufferingTimeoutMs ||
+            waited >= config.liveBufferingCeilingMs ||
+            (waited >= config.liveSilenceGraceMs && s.silentMs >= config.liveSilenceMs)
     }
 
     /**
@@ -472,6 +519,8 @@ class PlaybackWatchdog(
         lastPosition = Long.MIN_VALUE
         lastPositionMoveMs = 0L
         bufferingSinceMs = 0L
+        bufferGrewAtMs = 0L
+        bufferMarkMs = 0L
         windowStartDropped = -1L
         windowStartMs = 0L
         stormWindows = 0

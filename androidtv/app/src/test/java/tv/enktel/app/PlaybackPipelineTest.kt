@@ -5,7 +5,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.enktel.app.player.ParallelRangeDataSource
 import tv.enktel.app.player.PlaybackPipeline
+import tv.enktel.app.player.PlayerEngine
 
 /**
  * Live and VOD get opposite answers to almost every pipeline question. This is
@@ -55,9 +57,13 @@ class PlaybackPipelineTest {
     }
 
     @Test
-    fun accessUnitDetectionEverywhere() {
-        for (p in listOf(live(), vod())) {
-            assertEquals(PlaybackPipeline.FLAG_DETECT_ACCESS_UNITS, p.tsPayloadFlags and PlaybackPipeline.FLAG_DETECT_ACCESS_UNITS)
+    fun framesAreNeverCutAtTheSlicesOfAMarkedStream() {
+        // On, this flag hands a decoder each frame in pieces, and hardware
+        // decoders freeze on it. Streams without markers are found by looking;
+        // see WholeFrameExtractors.
+        for (p in listOf(live(), vod(), live(lowRam = true))) {
+            assertEquals(0, p.tsPayloadFlags and PlaybackPipeline.FLAG_DETECT_ACCESS_UNITS)
+            assertEquals(0, p.hlsPayloadFlags and PlaybackPipeline.FLAG_DETECT_ACCESS_UNITS)
         }
     }
 
@@ -68,9 +74,46 @@ class PlaybackPipelineTest {
     }
 
     @Test
-    fun liveGetsTightTimeoutsVodKeepsTheClients() {
-        assertEquals(Triple(8L, 12L, 10L), live().timeoutsS)
+    fun liveGetsItsOwnTimeoutsVodKeepsTheClients() {
+        assertEquals(Triple(8L, 30L, 10L), live().timeoutsS)
         assertNull(vod().timeoutsS)
+    }
+
+    @Test
+    fun aQuietLineBetweenSegmentsIsNotHungUpOn() {
+        // A panel hands a channel over a segment at a time. Ten seconds is the
+        // usual segment and twenty is not unheard of; the line is silent in
+        // between, and hanging up then starts the channel over.
+        assertTrue(live().timeoutsS!!.second >= 25)
+    }
+
+    @Test
+    fun aChannelIsNeverAskedAboutSeeking() {
+        // The question is a second request for the same stream. On a line that
+        // allows one connection the panel answers it by dropping the first.
+        for (max in listOf(0, 1, 2, 5)) assertFalse(PlaybackPipeline.mayAskAboutSeeking(live = true, maxConnections = max))
+    }
+
+    @Test
+    fun aFilmIsAskedAboutOnlyWhereTheLineHasRoom() {
+        assertFalse(PlaybackPipeline.mayAskAboutSeeking(live = false, maxConnections = 1))
+        for (max in listOf(0, 2, 5)) assertTrue(PlaybackPipeline.mayAskAboutSeeking(live = false, maxConnections = max))
+    }
+
+    @Test
+    fun aFilmsOwnRequestSaysWhyItCannotBeSeeked() {
+        fun verdict(ranged: Boolean, total: Long) = PlayerEngine.SeekSupport.from(
+            ParallelRangeDataSource.FetchInfo(uri = "http://p/1.mkv", totalBytes = total, ranged = ranged), "http://p/1.mkv",
+        )
+        assertEquals(PlayerEngine.SeekSupport.CONTAINER, verdict(ranged = true, total = 700_000_000))
+        assertEquals(PlayerEngine.SeekSupport.NO_LENGTH, verdict(ranged = true, total = -1))
+        assertEquals(PlayerEngine.SeekSupport.NO_RANGES, verdict(ranged = false, total = -1))
+        // Another title's request says nothing about this one.
+        assertNull(
+            PlayerEngine.SeekSupport.from(
+                ParallelRangeDataSource.FetchInfo(uri = "http://p/2.mkv", totalBytes = 1, ranged = true), "http://p/1.mkv",
+            ),
+        )
     }
 
     @Test

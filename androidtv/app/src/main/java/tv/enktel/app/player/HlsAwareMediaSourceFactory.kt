@@ -18,17 +18,15 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
  * ### The bug this exists to fix
  *
  * The engine configures MPEG-TS carefully: non-IDR keyframes on live so a
- * channel change does not wait a GOP for picture, access-unit detection so
- * audio and video stay together on a TS with unreliable timestamps. All of it
- * is set on a `DefaultExtractorsFactory` handed to `DefaultMediaSourceFactory`.
+ * channel change does not wait a GOP for picture. It is set on a
+ * `DefaultExtractorsFactory` handed to `DefaultMediaSourceFactory`.
  *
  * `DefaultMediaSourceFactory` only uses that factory for *progressive* media.
  * HLS is a different media source with its own extractor factory, built inside
  * `HlsMediaSource.Factory` with `DefaultHlsExtractorFactory()` — payload flags
  * zero. So every `.m3u8` channel, which on most panels is the majority, was
  * playing its TS segments with none of the settings meant for them: the slow
- * mid-GOP start and the drift were both still there on HLS, and nothing in the
- * code suggested so.
+ * mid-GOP start was still there on HLS, and nothing in the code suggested so.
  *
  * This builds the HLS factory explicitly, with the same flags, and routes HLS
  * items to it. Chunkless preparation is set explicitly too; it is Media3's

@@ -124,7 +124,12 @@ fun MultiViewScreen(
     }
 
     val engines = remember(p.id, paneCount) {
-        List(paneCount) { PlayerEngine(context, graph.streamHttp, if (paneCount == 4) "low" else bufferProfile) }
+        // live = true: these are channels. Left at its default, every pane ran
+        // the film pipeline, whose disk cache handed a channel its own first
+        // seconds back each time its connection was opened again.
+        List(paneCount) {
+            PlayerEngine(context, graph.streamHttp, if (paneCount == 4) "low" else bufferProfile, live = true)
+        }
     }
     DisposableEffect(engines) { onDispose { engines.forEach { it.release() } } }
     channels.forEachIndexed { i, ch ->

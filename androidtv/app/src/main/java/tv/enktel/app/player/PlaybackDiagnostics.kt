@@ -55,6 +55,8 @@ data class PlaybackDiagnostics(
     val fetch: String = "",
     /** Start-up time, waits after seeks and stalls in steady playback. See [StallLog]. */
     val stalls: StallLog.Snapshot = StallLog.Snapshot(),
+    /** How often a channel's connection had to be opened again. See [LiveRestarts]. */
+    val restarts: LiveRestarts.Snapshot = LiveRestarts.Snapshot(),
     val live: Boolean = false,
 ) {
     companion object {
