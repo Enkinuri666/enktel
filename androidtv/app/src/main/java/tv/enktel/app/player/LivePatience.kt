@@ -30,8 +30,9 @@ class LivePatience {
     /** Picture since the last break. */
     private var playedMs = 0L
 
-    /** When the picture last moved. */
+    /** When the picture last moved, or was last meant to stand still. */
     private var lastPictureMs = NEVER
+    private var lastTickMs = NEVER
     private var playing = false
 
     /**
@@ -47,11 +48,18 @@ class LivePatience {
         tries = 0
         playedMs = 0L
         lastPictureMs = NEVER
+        lastTickMs = NEVER
         playing = false
     }
 
-    /** Called about once a second with whether the picture is moving. */
-    fun onTick(nowMs: Long, moving: Boolean) {
+    /**
+     * Called about once a second.
+     *
+     * @param moving whether the picture is
+     * @param wanted whether it should be: false while the viewer has paused it
+     */
+    fun onTick(nowMs: Long, moving: Boolean, wanted: Boolean = true) {
+        lastTickMs = nowMs
         if (moving) {
             if (playing) playedMs += nowMs - lastPictureMs
             lastPictureMs = nowMs
@@ -59,6 +67,8 @@ class LivePatience {
                 tries = 0
                 hasProvedItself = true
             }
+        } else if (!wanted) {
+            lastPictureMs = nowMs
         }
         playing = moving
     }
@@ -76,7 +86,9 @@ class LivePatience {
     fun onBroken(nowMs: Long): Long? {
         playedMs = 0L
         playing = false
-        if (lastPictureMs == NEVER) lastPictureMs = nowMs
+        // No ticks means that the device was asleep. Nobody missed a picture.
+        val slept = lastTickMs != NEVER && nowMs - lastTickMs > ASLEEP_MS
+        if (lastPictureMs == NEVER || slept) lastPictureMs = nowMs
         if (nowMs - lastPictureMs > GIVE_UP_MS) return null
         return WAITS_S[tries.coerceAtMost(WAITS_S.size - 1)].also { tries++ } * 1_000L
     }
@@ -90,6 +102,7 @@ class LivePatience {
         const val GOOD_RUN_MS = 30_000L
         const val GIVE_UP_MS = 30 * 60_000L
         const val SAY_WHY_MS = 20_000L
+        private const val ASLEEP_MS = 10_000L
 
         /** None, 1, 2, 4, 8, 15 and then every 30 seconds. */
         private val WAITS_S = longArrayOf(0, 1, 2, 4, 8, 15, 30)

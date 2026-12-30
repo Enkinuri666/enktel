@@ -27,11 +27,12 @@ class StreamHealthInterceptorTest {
     private val asked = mutableListOf<String>()
     private var panel: () -> Int = { 200 }
     private var stillCounted = false
+    private var gateways = emptyList<String>()
 
     private val http = OkHttpClient.Builder()
         .addInterceptor(
             StreamHealthInterceptor(
-                gateways = { emptyList() },
+                gateways = { gateways },
                 relayBase = { "https://relay.example/api/relay" },
                 streamOf = { it.tag(Stream::class.java)?.name },
                 mayStillBeCounted = { stillCounted },
@@ -86,6 +87,17 @@ class StreamHealthInterceptorTest {
             assertEquals("reset", e.message)
         }
         assertEquals(listOf("panel.example"), asked)
+    }
+
+    @Test
+    fun theViewersOwnBackupIsStillTried() {
+        assertEquals(200, get("one"))
+        gateways = listOf("backup.example")
+        for (code in listOf(0, 403)) {
+            panel = { code }
+            assertEquals(200, get("one"))
+            assertEquals(listOf("panel.example", "backup.example"), asked)
+        }
     }
 
     @Test

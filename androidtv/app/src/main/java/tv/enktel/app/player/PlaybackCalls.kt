@@ -54,7 +54,10 @@ class PlaybackCalls(private val client: OkHttpClient) : Call.Factory {
         val startTimeMs: Long,
         /** Which [PlaybackCalls] made it. Multi-view runs several on one client. */
         val owner: Long = 0,
-    )
+    ) {
+        /** What names the channel, or null for a film. */
+        val liveChannel: String? get() = channelId.takeIf { streamType == "live" }
+    }
 
     /**
      * This instance's id. Several engines share the streaming client's

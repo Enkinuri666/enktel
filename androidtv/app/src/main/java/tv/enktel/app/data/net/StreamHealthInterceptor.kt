@@ -5,6 +5,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.IOException
 
 /**
@@ -40,7 +41,7 @@ class StreamHealthInterceptor(
      * can move it without touching this class.
      */
     private val relayBase: () -> String = { RelayUrls.DEFAULT_BASE },
-    /** Which stream a request is for, or null when it is not for playback. */
+    /** Which live channel a request is for, or null when it is for anything else. */
     private val streamOf: (Request) -> String? = { null },
     /** See [LineLimits.mayStillBeCounted]. */
     private val mayStillBeCounted: () -> Boolean = { false },
@@ -52,10 +53,11 @@ class StreamHealthInterceptor(
      * A block is about where the viewer is, and that does not change in the
      * middle of a programme. So once a host has served a stream, a refusal of
      * the same stream means something else: an address that has run out, or a
-     * line that is in use. The detours below made both worse. Each is another
+     * line that is in use. The relays below made both worse. Each is another
      * connection, from another country, on a line that may allow one, and the
      * error that came out of them told the player that the channel was blocked
-     * and that trying again was no use.
+     * and that trying again was no use. A backup gateway is still tried: that
+     * is the viewer's own mirror of the same panel.
      */
     private val servedDirectly = object : LinkedHashMap<String, Unit>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > 64
@@ -90,13 +92,18 @@ class StreamHealthInterceptor(
         } catch (io: IOException) {
             StreamHealth.recordTimeout(host, io.message ?: "IO error")
             // The player opens a channel it was playing again by itself.
-            if (hasServed(stream) || chain.call().isCanceled()) throw io
+            if (chain.call().isCanceled()) throw io
+            if (hasServed(stream)) return tryBackup(chain, original) ?: throw io
             // Timeout / connection-refused / socket reset: try backup once.
             return failoverOrRethrow(chain, original, io) ?: throw io
         }
         val elapsed = SystemClock.elapsedRealtime() - start
         if (resp.code in BLOCKED) {
-            if (hasServed(stream) || (stream != null && mayStillBeCounted())) return resp
+            if (stream != null && mayStillBeCounted()) return resp
+            if (hasServed(stream)) {
+                resp.close()
+                return tryBackup(chain, original) ?: resp.newBuilder().body("".toResponseBody()).build()
+            }
             StreamHealth.recordBlocked(host)
             resp.close()
             return tryBackup(chain, original)

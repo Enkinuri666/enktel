@@ -576,7 +576,7 @@ class PlayerEngine(
         restarts.onEnded(LiveRestarts.Cause.REFRESH)
         watchdog.startOver()
         scheduleRestart(wait)
-        if (patience.shouldSayWhy(now)) error.value = message
+        if (patience.shouldSayWhy(now) && player.playWhenReady) error.value = message
     }
 
     // The one scheduled reconnect, kept so a new title can cancel it. Left
@@ -736,7 +736,7 @@ class PlayerEngine(
         playerHandler.removeCallbacks(watchdogTick)
         playerHandler.postDelayed(watchdogTick, WATCHDOG_TICK_MS)
         try {
-            patience.onTick(android.os.SystemClock.elapsedRealtime(), player.isPlaying)
+            patience.onTick(android.os.SystemClock.elapsedRealtime(), moving = player.isPlaying, wanted = player.playWhenReady)
             hangUpIfDead()
             if (flags.watchdog && pendingRecovery == null && vlcFallbackUrl.value == null) {
                 val decision = watchdog.onSample(sample())
@@ -848,7 +848,11 @@ class PlayerEngine(
                         if (!audioDecoderName.startsWith("ffmpeg", ignoreCase = true)) {
                             DecoderBlacklist.add(audioDecoderName)
                         }
-                    PlaybackWatchdog.Rescue.ALTERNATE_SOURCE -> {
+                    // Not for a channel that has been playing from this one.
+                    // What has gone is the panel or the way to it, and the
+                    // other source is on the same panel. Changing over would
+                    // only take an HLS channel's other qualities away for good.
+                    PlaybackWatchdog.Rescue.ALTERNATE_SOURCE -> if (!keepsGoing()) {
                         // Another URL shape for the same channel, or the same
                         // URL read as HLS / as raw TS. A fresh session: the
                         // tags change, so the old sockets are cancelled first.

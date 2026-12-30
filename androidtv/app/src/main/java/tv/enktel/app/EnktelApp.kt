@@ -144,7 +144,7 @@ class AppGraph(app: Application) {
                 relayBase = {
                     relayBaseSnapshot.ifBlank { tv.enktel.app.data.net.RelayUrls.DEFAULT_BASE }
                 },
-                streamOf = { it.tag(tv.enktel.app.player.PlaybackCalls.Tag::class.java)?.channelId },
+                streamOf = { it.tag(tv.enktel.app.player.PlaybackCalls.Tag::class.java)?.liveChannel },
                 mayStillBeCounted = {
                     tv.enktel.app.data.net.LineLimits.mayStillBeCounted(android.os.SystemClock.elapsedRealtime())
                 },

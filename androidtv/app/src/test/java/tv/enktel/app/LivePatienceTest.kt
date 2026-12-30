@@ -98,7 +98,23 @@ class LivePatienceTest {
         repeat(6) { patience.onBroken(now) }
         patience.onNewNetwork()
         assertEquals(0L, patience.onBroken(now))
-        now += LivePatience.GIVE_UP_MS + 1
+        watch(30 * 60 + 1, moving = false)
         assertNull(patience.onBroken(now))
+    }
+
+    @Test
+    fun aPauseIsNotAChannelThatHasGone() {
+        watch(60)
+        repeat(3_600) { now += 1_000; patience.onTick(now, moving = false, wanted = false) }
+        assertFalse(patience.shouldSayWhy(now))
+        assertEquals(0L, patience.onBroken(now))
+    }
+
+    @Test
+    fun aTelevisionThatSleptGoesOn() {
+        watch(60)
+        now += 8 * 3_600_000L
+        assertEquals(0L, patience.onBroken(now))
+        assertFalse(patience.shouldSayWhy(now + 1_000))
     }
 }

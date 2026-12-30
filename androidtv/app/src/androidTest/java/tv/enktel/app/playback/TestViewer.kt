@@ -112,7 +112,7 @@ object TestViewer {
             interceptors()[i] = StreamHealthInterceptor(
                 gateways = { emptyList() },
                 relayBase = { "http://127.0.0.1:1/none" },
-                streamOf = { it.tag(tv.enktel.app.player.PlaybackCalls.Tag::class.java)?.channelId },
+                streamOf = { it.tag(tv.enktel.app.player.PlaybackCalls.Tag::class.java)?.liveChannel },
                 mayStillBeCounted = { LineLimits.mayStillBeCounted(SystemClock.elapsedRealtime()) },
             )
         }.build()
