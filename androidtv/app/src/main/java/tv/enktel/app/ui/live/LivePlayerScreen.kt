@@ -1145,17 +1145,9 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
                 // Video: "Auto" resets to adaptive; Subs: "Off" disables text
                 // rendering; Audio: no off option (a track must be selected).
                 allowOff = trackMenu == "subs" || trackMenu == "video",
-                offLabel = if (trackMenu == "video") {
-                    tv.enktel.app.player.VideoQuality.autoLabel(auto, engine.stats.value.height, tracks.size)
-                } else {
-                    "Off"
-                },
+                offLabel = if (trackMenu == "video") engine.qualityLabel(tracks.size) else "Off",
                 offSelected = if (trackMenu == "video") auto else tracks.none { it.selected },
-                note = if (trackMenu == "video") {
-                    tv.enktel.app.player.VideoQuality.note(tracks.size, engine.activeContainer.value)
-                } else {
-                    null
-                },
+                note = if (trackMenu == "video") engine.qualityNote(tracks.size) else null,
                 tracks = if (trackMenu == "video") tv.enktel.app.player.VideoQuality.rows(tracks, auto) else tracks,
                 onPick = { choice ->
                     engine.selectTrack(type, choice)

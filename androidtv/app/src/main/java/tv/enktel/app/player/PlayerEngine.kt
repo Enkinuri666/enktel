@@ -2612,6 +2612,10 @@ class PlayerEngine(
             return player.currentTracks.groups.none { it.type == C.TRACK_TYPE_VIDEO && it.mediaTrackGroup in picked }
         }
 
+    /** The quality menu's Auto row, and the line under its title. See [VideoQuality]. */
+    fun qualityLabel(count: Int): String = VideoQuality.autoLabel(isQualityAuto, stats.value.height, count)
+    fun qualityNote(count: Int): String? = VideoQuality.note(count, activeContainer.value)
+
     /** Apply a manual track override, or clear the override to fall back
      *  to the AdaptiveTrackSelection factory. For video specifically,
      *  `choice == null` means "let ExoPlayer pick adaptively" (does NOT
