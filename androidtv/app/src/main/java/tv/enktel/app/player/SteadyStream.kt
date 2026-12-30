@@ -239,7 +239,7 @@ class SteadyStream(
 
         const val MAX_BRIEF = 10
 
-        private val WAITS_S = intArrayOf(0, 1, 1, 1, 2, 3, 5, 8)
+        private val WAITS_S = intArrayOf(0, 1, 1, 1, 2, 3, 3, 4, 4, 5)
 
         /**
          * The wait before attempt [n], counted from nought. Close together at

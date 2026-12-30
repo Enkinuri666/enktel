@@ -170,7 +170,7 @@ class SteadyStreamTest {
         val w = watch(p, 3_600)
         assertEquals(Why.NOTHING_NEW, (w.end as SteadyStream.GaveUp).why)
         assertEquals("502", w.end.cause?.message)
-        assertEquals(listOf(1_000L, 1_000L, 1_000L, 2_000L, 3_000L, 5_000L, 8_000L, 8_000L, 8_000L), p.waits)
+        assertEquals(listOf(1_000L, 1_000L, 1_000L, 2_000L, 3_000L, 3_000L, 4_000L, 4_000L, 5_000L, 5_000L, 5_000L, 5_000L), p.waits)
     }
 
     @Test
