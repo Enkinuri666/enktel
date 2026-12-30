@@ -40,13 +40,40 @@ class StreamHealthInterceptor(
      * can move it without touching this class.
      */
     private val relayBase: () -> String = { RelayUrls.DEFAULT_BASE },
+    /** Which stream a request is for, or null when it is not for playback. */
+    private val streamOf: (Request) -> String? = { null },
+    /** See [LineLimits.mayStillBeCounted]. */
+    private val mayStillBeCounted: () -> Boolean = { false },
 ) : Interceptor {
+
+    /**
+     * Streams that a host has served to this device directly, newest last.
+     *
+     * A block is about where the viewer is, and that does not change in the
+     * middle of a programme. So once a host has served a stream, a refusal of
+     * the same stream means something else: an address that has run out, or a
+     * line that is in use. The detours below made both worse. Each is another
+     * connection, from another country, on a line that may allow one, and the
+     * error that came out of them told the player that the channel was blocked
+     * and that trying again was no use.
+     */
+    private val servedDirectly = object : LinkedHashMap<String, Unit>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > 64
+    }
+
+    private fun hasServed(key: String?): Boolean =
+        key != null && synchronized(servedDirectly) { key in servedDirectly }
+
+    private fun served(key: String?) {
+        if (key != null) synchronized(servedDirectly) { servedDirectly.remove(key); servedDirectly[key] = Unit }
+    }
 
     @Throws(IOException::class)
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
         val start = SystemClock.elapsedRealtime()
         val host = original.url.host
+        val stream = streamOf(original)?.let { "$host $it" }
 
         // A host the exit has already served goes out through it from the
         // start. A stream fetches a segment every few seconds; making each one
@@ -62,11 +89,14 @@ class StreamHealthInterceptor(
             chain.proceed(original)
         } catch (io: IOException) {
             StreamHealth.recordTimeout(host, io.message ?: "IO error")
+            // The player opens a channel it was playing again by itself.
+            if (hasServed(stream) || chain.call().isCanceled()) throw io
             // Timeout / connection-refused / socket reset: try backup once.
             return failoverOrRethrow(chain, original, io) ?: throw io
         }
         val elapsed = SystemClock.elapsedRealtime() - start
         if (resp.code in BLOCKED) {
+            if (hasServed(stream) || (stream != null && mayStillBeCounted())) return resp
             StreamHealth.recordBlocked(host)
             resp.close()
             return tryBackup(chain, original)
@@ -76,6 +106,7 @@ class StreamHealthInterceptor(
         }
         if (resp.isSuccessful) {
             StreamHealth.recordSuccess(elapsed)
+            served(stream)
         }
         return resp
     }

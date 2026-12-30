@@ -58,6 +58,10 @@ data class PlaybackDiagnostics(
     /** How often a channel's connection had to be opened again. See [LiveRestarts]. */
     val restarts: LiveRestarts.Snapshot = LiveRestarts.Snapshot(),
     val live: Boolean = false,
+    /** How many picture qualities the stream comes in, of those this device can play. */
+    val qualities: Int = 0,
+    /** Whether the player switches between them itself. */
+    val qualityAuto: Boolean = true,
 ) {
     companion object {
         /** Media3 `C.COLOR_TRANSFER_*` to a label. Mirrored, so this stays pure. */

@@ -12,7 +12,13 @@ import tv.enktel.app.playback.FakePanel.OverLimit
 import tv.enktel.app.playback.FakePanel.Rules
 import tv.enktel.app.playback.TestViewer.Setup
 
-/** Exploration: plays the cases named in `-e lab a,b,c` and prints what was seen. Asserts nothing. */
+/**
+ * Long and unusual evenings, played on request: the cases named in
+ * `-e lab a,b,c`, with what was seen printed and nothing asserted.
+ *
+ * For what is too long or too open-ended for [LiveChannelTest]. Start it from
+ * the Live playback workflow's "Run workflow" button.
+ */
 @RunWith(AndroidJUnit4::class)
 class LongPlayLab {
     private val args = InstrumentationRegistry.getArguments()
@@ -21,6 +27,8 @@ class LongPlayLab {
 
     private val oneViewer = Rules(burstSec = 10, segmentSec = 10, maxConnections = 1, overLimit = OverLimit.RESET_OLDEST)
     private val strict = oneViewer.copy(overLimit = OverLimit.REFUSE_NEW, releaseLagMs = 8_000, refuseCode = 458)
+
+    private val soakSec = (args.getString("soakMin") ?: "100").toInt() * 60
 
     private val cases = mapOf(
         "ts-healthy" to (oneViewer to Setup(50)),
@@ -43,9 +51,18 @@ class LongPlayLab {
             Rules(hlsSegmentSec = 4, linkBps = { t -> if (t in 60_000..120_000) 800_000 else 12_000_000 }) to
                 Setup(190, "m3u8", line = 0)
         ),
-        "soak" to (strict.copy(releaseLagMs = 3_000) to Setup((args.getString("soakMin") ?: "100").toInt() * 60)),
-        "soak-hls" to (Rules() to Setup((args.getString("soakMin") ?: "100").toInt() * 60, "m3u8")),
+        // An evening: the panel hangs up every ten minutes and takes three
+        // seconds to notice, or its addresses run out every quarter of an hour.
+        "soak" to (strict.copy(releaseLagMs = 3_000, endEveryMs = 10 * 60_000) to Setup(soakSec)),
+        "soak-hls" to (Rules(tokenLifeMs = 15 * 60_000, hlsDates = true) to Setup(soakSec, "m3u8")),
     )
+
+    private fun memory(): String {
+        val rt = Runtime.getRuntime()
+        System.gc()
+        return "heap ${(rt.totalMemory() - rt.freeMemory()) shr 20} MB, native ${android.os.Debug.getNativeHeapAllocatedSize() shr 20} MB, " +
+            "threads ${Thread.activeCount()}"
+    }
 
     @Test fun play() {
         val names = args.getString("lab").orEmpty().split(',').filter { it.isNotBlank() }
@@ -58,7 +75,7 @@ class LongPlayLab {
             val seen = TestViewer.watch(
                 FakePanel(q.map(TestChannel::quality), rules),
                 setup.copy(minBufferMs = 8_000, onTick = { t ->
-                    if (setup.forSec > 600 && t >= next) { next += every; Log.i("LongPlayLab", "$name ${t / 60_000} min") }
+                    if (setup.forSec >= 600 && t >= next) { next += every; Log.i("LongPlayLab", "$name ${t / 60_000} min, ${memory()}") }
                 }),
             )
             // logcat cuts a line at about 4000 characters.

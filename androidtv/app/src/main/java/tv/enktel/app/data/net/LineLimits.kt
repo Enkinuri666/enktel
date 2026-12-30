@@ -49,4 +49,28 @@ object LineLimits {
     fun publishPlayback(holding: Boolean) {
         _playbackHoldsLine.value = holding
     }
+
+    /** `elapsedRealtime` when a channel or film last let go of its connection. */
+    @Volatile
+    private var letGoAtMs = Long.MIN_VALUE / 2
+
+    /** A stream has just hung up. */
+    fun noteLetGo(nowMs: Long) {
+        letGoAtMs = nowMs
+    }
+
+    /**
+     * Whether a refusal now may only mean that the panel still counts the
+     * connection this app has just closed.
+     *
+     * Panels take from no time at all to several seconds to notice, and on a
+     * line sold with one or two connections they say no until then: with 458,
+     * or with the same 403 they use for everything else. It says nothing about
+     * the channel, the subscription or the country, so it must be neither final
+     * nor sent through the relays, each of which is one more connection.
+     */
+    fun mayStillBeCounted(nowMs: Long): Boolean =
+        maxConnections in 1..2 && nowMs - letGoAtMs < STILL_COUNTED_MS
+
+    const val STILL_COUNTED_MS = 15_000L
 }

@@ -109,7 +109,12 @@ object TestViewer {
     private fun client(ctx: Context): okhttp3.OkHttpClient =
         (ctx.applicationContext as EnktelApp).graph.streamHttp.newBuilder().apply {
             val i = interceptors().indexOfFirst { it is StreamHealthInterceptor }
-            interceptors()[i] = StreamHealthInterceptor(gateways = { emptyList() }, relayBase = { "http://127.0.0.1:1/none" })
+            interceptors()[i] = StreamHealthInterceptor(
+                gateways = { emptyList() },
+                relayBase = { "http://127.0.0.1:1/none" },
+                streamOf = { it.tag(tv.enktel.app.player.PlaybackCalls.Tag::class.java)?.channelId },
+                mayStillBeCounted = { LineLimits.mayStillBeCounted(SystemClock.elapsedRealtime()) },
+            )
         }.build()
 
     /** Reads the time off every picture the player puts on its surface. */

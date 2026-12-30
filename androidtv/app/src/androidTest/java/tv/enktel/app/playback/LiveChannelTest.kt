@@ -54,25 +54,82 @@ class LiveChannelTest {
         assertPlaysOn(s)
     }
 
-    @Test fun aRealDropoutComesBackAndIsCounted() {
+    @Test fun aRealDropoutIsCountedAndNotSeen() {
         val s = watch(oneViewer.copy(cutOnceAfterMs = 15_000), Setup(45))
         assertEquals("one dropout, one restart: $s", 2, s.streams.size)
         assertEquals(1, s.restarts.count)
+        assertEquals(1, s.restarts.unseen)
         assertEquals(LiveRestarts.Cause.CONNECTION_LOST, s.restarts.lastCause)
-        // A panel starts a new connection with its last segment again, so one
-        // dropout may repeat up to one segment, once.
-        assertPlaysOn(s, replayedUpToMs = 10_000, stalledUpToMs = 8_000)
+        // The panel starts the new connection with its last segment again.
+        assertTrue("$s", s.streams[1].firstSecond < s.streams[0].firstSecond + s.streams[0].sentSeconds)
+        assertPlaysOn(s)
+    }
+
+    @Test fun aPanelThatKeepsHangingUpDoesNotStopTheChannel() {
+        // Three times as often as the app used to put up with in all.
+        val s = watch(oneViewer.copy(endEveryMs = 8_000), Setup(200))
+        assertTrue("$s", s.streams.size > 16)
+        assertPlaysOn(s)
+        assertEquals(LiveRestarts.Cause.PANEL_CLOSED, s.restarts.lastCause)
+    }
+
+    @Test fun aPanelThatStillCountsTheLastConnectionIsAskedAgain() {
+        for (code in listOf(458, 403)) {
+            val s = watch(
+                oneViewer.copy(cutOnceAfterMs = 20_000, overLimit = OverLimit.REFUSE_NEW, releaseLagMs = 4_000, refuseCode = code),
+                Setup(45, minBufferMs = 8_000),
+            )
+            assertTrue("it was refused: $s", s.refusals > 0)
+            assertPlaysOn(s, stalledUpToMs = 2_500)
+        }
+    }
+
+    @Test fun aSourceThatStartsItsClockAgainPlaysOn() {
+        for (seconds in listOf(-60L, 3_600L)) {
+            // Thirty seconds in. LEAD_IN_SEC is where the broadcast is when the test begins.
+            val from = FakePanel.LEAD_IN_SEC + 30
+            val s = watch(oneViewer.copy(clockShift = { if (it >= from) seconds * 90_000 else 0 }), Setup(60))
+            assertEquals("$s", 1, s.streams.size)
+            assertPlaysOn(s)
+        }
+    }
+
+    @Test fun anHlsChannelPlaysOn() {
+        for (dates in listOf(false, true)) assertPlaysOn(watch(Rules(hlsDates = dates), Setup(75, "m3u8")))
+    }
+
+    @Test fun anHlsChannelOutlivesItsAddress() {
+        val s = watch(Rules(hlsSegmentSec = 4, tokenLifeMs = 25_000), Setup(90, "m3u8"))
+        assertTrue("its address ran out: $s", s.refusals > 0)
+        assertPlaysOn(s)
+    }
+
+    @Test fun anHlsChannelFollowsTheConnection() {
+        // Plenty, then too little for all but the lowest quality, then plenty.
+        val slow = 45_000L..90_000L
+        val s = watch(
+            Rules(hlsSegmentSec = 4, linkBps = { if (it in slow) 700_000 else 12_000_000 }),
+            Setup(150, "m3u8", line = 0), "low", "mid", "high",
+        )
+        assertPlaysOn(s, stalledUpToMs = 3_000)
+        val heights = s.heights.map { it.second }
+        val best = FakePanel.QUALITIES.last().second
+        val least = FakePanel.QUALITIES.first().second
+        assertTrue("best while there is room: $s", s.heights.any { it.first < slow.first && it.second == best })
+        assertTrue("least while there is not: $s", s.heights.any { it.first in slow && it.second == least })
+        assertEquals("and the best again: $s", best, heights.last())
     }
 
     @Test fun aChannelOnAnEngineBuiltForFilmsDoesNotReplayItself() {
         // A channel opened while a film is still docked plays on the film's
         // engine, disk cache and all.
         val s = watch(Rules(cutOnceAfterMs = 12_000), Setup(40, engineForLive = false))
-        assertPlaysOn(s, stalledUpToMs = 8_000)
+        assertPlaysOn(s, stalledUpToMs = 1_000)
     }
 
-    private fun watch(rules: Rules, setup: Setup): Seen =
-        TestViewer.watch(FakePanel(listOf(TestChannel.quality("low")), rules), setup).also { Log.i("LiveChannelTest", "$it") }
+    private fun watch(rules: Rules, setup: Setup, vararg qualities: String = arrayOf("low")): Seen =
+        TestViewer.watch(FakePanel(qualities.map(TestChannel::quality), rules), setup)
+            .also { "$it".chunked(3_500).forEach { part -> Log.i("LiveChannelTest", part) } }
 
     private fun assertPlaysOn(s: Seen, replayedUpToMs: Long = 1_000, stalledUpToMs: Long = 0) {
         assertNull("gave up: $s", s.error)

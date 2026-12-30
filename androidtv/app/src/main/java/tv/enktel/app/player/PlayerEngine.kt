@@ -188,6 +188,32 @@ class PlayerEngine(
     /** Every time the channel's connection was opened again. See [LiveRestarts]. */
     private val restarts = LiveRestarts()
 
+    /** Whether the raw channel playing now is between connections. See [SteadyLiveSource]. */
+    private val steady = SteadyLiveSource.Status()
+
+    /** How long a channel that has been playing is kept going. See [LivePatience]. */
+    private val patience = LivePatience()
+
+    /** What a raw channel's connections do underneath the player. Called on the loader thread. */
+    private val steadyEvents = object : SteadyStream.Events {
+        override fun onLost(cause: java.io.IOException?) {
+            val why = if (cause == null) LiveRestarts.Cause.PANEL_CLOSED else LiveRestarts.causeOf(cause)
+            android.util.Log.i("PlayerEngine", "channel connection lost: $why")
+            playerHandler.post { restarts.onEnded(why) }
+        }
+
+        override fun onRefused(cause: java.io.IOException) {
+            android.util.Log.i("PlayerEngine", "channel connection refused: ${LiveRecovery.httpCodeIn(cause)} ${cause.javaClass.simpleName}")
+        }
+
+        override fun onJoined(how: TsSplice.Join) {
+            android.util.Log.i("PlayerEngine", "channel goes on: $how")
+            playerHandler.post {
+                if (how != TsSplice.Join.BEHIND && player.playbackState == Player.STATE_READY) restarts.onUnseen()
+            }
+        }
+    }
+
     /**
      * When the stream's connection last did anything: opened, or delivered
      * bytes. `elapsedRealtime`, written on the loader thread; 0 before the
@@ -196,20 +222,26 @@ class PlayerEngine(
     @Volatile
     private var lastTransferAtMs = 0L
 
+    /** The longest the current stream has been quiet before going on by itself. */
+    @Volatile
+    private var longestQuietMs = 0L
+
     /** Watches the stream's own connections. Called on the loader threads. */
     private val streamTransfers = object : androidx.media3.datasource.TransferListener {
         override fun onTransferInitializing(
             source: androidx.media3.datasource.DataSource,
             dataSpec: androidx.media3.datasource.DataSpec,
             isNetwork: Boolean,
-        ) = heard()
+        ) {
+            lastTransferAtMs = android.os.SystemClock.elapsedRealtime()
+        }
 
         override fun onTransferStart(
             source: androidx.media3.datasource.DataSource,
             dataSpec: androidx.media3.datasource.DataSpec,
             isNetwork: Boolean,
         ) {
-            heard()
+            lastTransferAtMs = android.os.SystemClock.elapsedRealtime()
             // One connection carries a raw channel, so each one that opens is
             // the channel starting again. An HLS channel opens one for every
             // segment, and those say nothing.
@@ -235,7 +267,10 @@ class PlayerEngine(
         ) = Unit
 
         private fun heard() {
-            lastTransferAtMs = android.os.SystemClock.elapsedRealtime()
+            val now = android.os.SystemClock.elapsedRealtime()
+            val quiet = now - lastTransferAtMs
+            if (lastTransferAtMs != 0L && quiet > longestQuietMs) longestQuietMs = quiet
+            lastTransferAtMs = now
         }
     }
 
@@ -249,7 +284,7 @@ class PlayerEngine(
 
     /** A raw live channel: one endless response, rather than a playlist of segments. */
     private fun playsOverOneConnection(): Boolean =
-        isLiveStream && !media3IsPacing() &&
+        isLiveStream && player.currentManifest == null &&
             currentCandidate?.mimeType != androidx.media3.common.MimeTypes.APPLICATION_M3U8 &&
             lastUrl?.let { ZapPlan.isPlaylist(it) } == false
 
@@ -420,21 +455,8 @@ class PlayerEngine(
     private var liveReconnects = 0
     private var playingSinceMs = 0L
     private var bufferingSinceMs = 0L
-    /**
-     * Wall clock at the moment the pacer first dropped below 1.0× on the
-     * current stretch; 0 while the pacer is at normal speed. Checked each
-     * pacer tick: a sustained slow stretch past
-     * [LiveRecovery.LONG_PACED_SLOW_MS] triggers an invisible reconnect,
-     * which is what the viewer was already doing by hand when their
-     * stream drifted into the slow-death state after 20–60 minutes.
-     */
-    private var pacedSlowSinceMs = 0L
-    /**
-     * Last scheduled preventive refresh for the active live session, so a
-     * re-prepare that happened for some other reason doesn't leave a
-     * second one pending. Cleared on every real reconnect and on tune.
-     */
-    private var lastPreventiveRefreshAtMs = 0L
+    /** Times the panel has refused this channel before it ever played. */
+    private var doorTries = 0
     private val playerHandler by lazy { android.os.Handler(player.applicationLooper) }
 
     /**
@@ -483,6 +505,10 @@ class PlayerEngine(
     }
 
     private fun reconnectStream() {
+        if (keepsGoing()) {
+            rejoin(null)
+            return
+        }
         if (liveReconnects >= MAX_LIVE_RECONNECTS) {
             error.value = if (isLiveStream) {
                 "The stream keeps dropping — the panel may be overloaded or the line in use elsewhere"
@@ -495,7 +521,6 @@ class PlayerEngine(
         liveReconnects++
         reconnecting.value = true
         playingSinceMs = 0L
-        pacedSlowSinceMs = 0L
         // Read the position now, on the player's own thread, while the player
         // still has one: the postDelayed below runs up to sixteen seconds
         // later and `prepare()` on a failed player can reset it.
@@ -523,6 +548,35 @@ class PlayerEngine(
         }
         pendingReconnect = reconnect
         playerHandler.postDelayed(reconnect, delayMs)
+    }
+
+    /** Whether this is a channel that has been playing, and so is not given up on. See [LivePatience]. */
+    private fun keepsGoing(): Boolean = isLiveStream && patience.hasProvedItself
+
+    /**
+     * Open a channel that was playing again, from its own address.
+     *
+     * Everything is built anew: the panel's redirect, which carries a token
+     * that may have run out, the connection, and the reader. [cause] is what
+     * went wrong, for the viewer, who is told only when it takes a while.
+     */
+    private fun rejoin(cause: Throwable?) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val message = LiveRecovery.whyGone(cause)
+        val wait = patience.onBroken(now)
+        android.util.Log.i("PlayerEngine", "channel broke, again in $wait ms: ${cause?.let { LiveRecovery.httpCodeIn(it) } ?: "ended"}")
+        if (wait == null) {
+            failStream(
+                PlaybackWatchdog.FailReason.RETRIES_EXHAUSTED,
+                LiveRecovery.httpCodeIn(cause),
+                message.removeSuffix(" Still trying.") + " Try another channel or come back later.",
+            )
+            return
+        }
+        restarts.onEnded(LiveRestarts.Cause.REFRESH)
+        watchdog.startOver()
+        scheduleRestart(wait)
+        if (patience.shouldSayWhy(now)) error.value = message
     }
 
     // The one scheduled reconnect, kept so a new title can cancel it. Left
@@ -564,8 +618,17 @@ class PlayerEngine(
                 // used to wrap this swallowed the throw — so the check always
                 // bailed out and network recovery never actually ran.
                 playerHandler.post {
+                    // A raw channel opens its own next connection. Its old one
+                    // belongs to the old network: don't wait for it to time out,
+                    // and don't wait out a pause that began without a network.
+                    if (steady.isActive) {
+                        if (steady.isReconnecting) steady.hurry()
+                        else if (silentMs() >= NEW_NETWORK_QUIET_MS) calls.hangUp(callSession)
+                        return@post
+                    }
                     val state = try { player.playbackState } catch (_: Throwable) { return@post }
                     if (state == Player.STATE_READY) return@post
+                    patience.onNewNetwork()
                     // A fresh network is a fresh chance, so don't let a budget
                     // spent on the old one prevent using it.
                     liveReconnects = 0
@@ -624,19 +687,6 @@ class PlayerEngine(
         playerHandler.removeCallbacks(pacerTick)
         playerHandler.postDelayed(pacerTick, LiveBufferPacer.TICK_MS)
         val window = activeWindow ?: return
-        // Media3 paces HLS and DASH itself, off the live edge, which is the
-        // better signal when there is one. Two controllers writing the speed
-        // would fight.
-        if (media3IsPacing()) {
-            // Hand the speed back, not just the bookkeeping. One engine can
-            // play both shapes — an extensionless URL that failed as TS is
-            // retried as HLS on the same player — so this is reachable with
-            // the speed already eased off, and leaving 0.97 set while another
-            // controller believes it owns the speed is how a channel ends up
-            // permanently slow.
-            restoreNormalSpeed()
-            return
-        }
         // A paused or stalled player is not spending buffer, and a speed set
         // while it is not running tells us nothing about whether the cushion
         // recovered. Decide only on evidence.
@@ -649,56 +699,6 @@ class PlayerEngine(
         if (want != pacedSpeed) {
             pacedSpeed = want
             player.setPlaybackSpeed(want)
-        }
-        // Slow-death watchdog. 0.97× is right for a brief dip; sustained,
-        // audio drifts and the session dies with a black screen the user
-        // clears by zapping away and back. Record when the slow stretch
-        // started, clear it the moment the pacer snaps back to 1.0×, and
-        // force a reconnect once the slow stretch exceeds the threshold.
-        // Only applies to live streams — a VOD title wouldn't be paced
-        // slow by this code, but checking isLiveStream guards the future.
-        val nowMs = System.currentTimeMillis()
-        if (isLiveStream && LiveBufferPacer.isRebuilding(pacedSpeed)) {
-            if (pacedSlowSinceMs == 0L) pacedSlowSinceMs = nowMs
-            if (nowMs - pacedSlowSinceMs >= LiveRecovery.LONG_PACED_SLOW_MS) {
-                pacedSlowSinceMs = 0L
-                reconnectStream()
-                return
-            }
-        } else {
-            pacedSlowSinceMs = 0L
-        }
-        // Preventive refresh. Residential CDNs / ISPs / NATs drop
-        // long-lived HTTP sockets after 60–120 min idle, and the panel is
-        // fine but the connection is dead. A half-second re-prepare is
-        // cheap insurance against the eventual hour of frozen frame. Uses
-        // the same reconnectStream path so a reset is invisible and the
-        // retry budget still counts.
-        if (isLiveStream && playingSinceMs > 0L) {
-            val playedMs = nowMs - playingSinceMs
-            val sinceLastRefresh = if (lastPreventiveRefreshAtMs == 0L) {
-                playedMs
-            } else {
-                nowMs - lastPreventiveRefreshAtMs
-            }
-            if (playedMs >= LiveRecovery.PREVENTIVE_REFRESH_MS &&
-                sinceLastRefresh >= LiveRecovery.PREVENTIVE_REFRESH_MS
-            ) {
-                lastPreventiveRefreshAtMs = nowMs
-                reconnectStream()
-            }
-        }
-    }
-
-    /** The three conditions Media3 checks before using its own live control. */
-    private fun media3IsPacing(): Boolean {
-        val timeline = player.currentTimeline
-        if (timeline.isEmpty) return false
-        return try {
-            val w = timeline.getWindow(player.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
-            LiveBufferPacer.media3PacesThis(w.isLive(), w.isDynamic, w.windowStartTimeMs)
-        } catch (_: Throwable) {
-            false
         }
     }
 
@@ -736,6 +736,8 @@ class PlayerEngine(
         playerHandler.removeCallbacks(watchdogTick)
         playerHandler.postDelayed(watchdogTick, WATCHDOG_TICK_MS)
         try {
+            patience.onTick(android.os.SystemClock.elapsedRealtime(), player.isPlaying)
+            hangUpIfDead()
             if (flags.watchdog && pendingRecovery == null && vlcFallbackUrl.value == null) {
                 val decision = watchdog.onSample(sample())
                 act(decision)
@@ -777,16 +779,39 @@ class PlayerEngine(
             videoReliable = true,
             audioReliable = !flags.offloadFor(isLiveStream),
             bufferedMs = player.totalBufferedDuration.coerceAtLeast(0),
-            silentMs = lastTransferAtMs.let { at ->
-                if (at == 0L) 0L else (android.os.SystemClock.elapsedRealtime() - at).coerceAtLeast(0)
-            },
+            silentMs = silentMs(),
+            reconnecting = steady.isReconnecting,
         )
+    }
+
+    /** How long the stream's connection has delivered nothing. */
+    private fun silentMs(): Long = lastTransferAtMs.let { at ->
+        if (at == 0L) 0L else (android.os.SystemClock.elapsedRealtime() - at).coerceAtLeast(0)
+    }
+
+    /**
+     * Hang up on a raw channel whose connection is open and dead, while there
+     * is still picture left, so that the next one can be there in time.
+     *
+     * Quiet by itself means nothing: a panel that hands over a segment at a
+     * time is quiet for most of each one. So it has to be quieter than this
+     * channel has been before, with the picture about to run out.
+     */
+    private fun hangUpIfDead() {
+        if (!steady.isActive || steady.isReconnecting || !player.playWhenReady) return
+        if (player.totalBufferedDuration > DEAD_LINE_BUFFER_MS) return
+        val limit = (longestQuietMs * 3 / 2).coerceIn(DEAD_LINE_MIN_MS, DEAD_LINE_MAX_MS)
+        if (silentMs() < limit) return
+        android.util.Log.i("PlayerEngine", "nothing for ${silentMs()} ms, hanging up")
+        restarts.onEnded(LiveRestarts.Cause.WENT_QUIET)
+        lastTransferAtMs = android.os.SystemClock.elapsedRealtime()
+        calls.hangUp(callSession)
     }
 
     private fun act(decision: PlaybackWatchdog.Decision) {
         when (decision) {
             PlaybackWatchdog.Decision.None, is PlaybackWatchdog.Decision.Degraded -> Unit
-            is PlaybackWatchdog.Decision.Fail -> failStream(
+            is PlaybackWatchdog.Decision.Fail -> if (keepsGoing()) rejoin(null) else failStream(
                 decision.reason,
                 decision.httpCode,
                 PlaybackWatchdog.messageFor(decision.reason, decision.httpCode),
@@ -912,6 +937,15 @@ class PlayerEngine(
             return true
         }
         val code = LiveRecovery.httpCodeIn(err)
+        // Refused at the door, seconds after this app let go of another
+        // channel: the panel has not noticed yet. See LineLimits.
+        if (isLiveStream && !hasPlayedThisStream && code in LiveRecovery.TERMINAL_LOAD_CODES &&
+            doorTries < DOOR_WAITS_MS.size &&
+            tv.enktel.app.data.net.LineLimits.mayStillBeCounted(android.os.SystemClock.elapsedRealtime())
+        ) {
+            scheduleRestart(DOOR_WAITS_MS[doorTries++])
+            return true
+        }
         val reason = PlaybackWatchdog.terminalFor(code, hasPlayed = hasPlayedThisStream) ?: return false
         // A 404 before anything played still deserves the other URL shapes —
         // panels that 404 the .m3u8 and serve the .ts are exactly what the
@@ -979,6 +1013,10 @@ class PlayerEngine(
             fetch = fetchInfo?.let { StatsFormat.fetch(it.connections, it.parallel, it.redirectReused) }.orEmpty(),
             stalls = stallLog.snapshot(nowMs),
             restarts = restarts.snapshot(nowMs),
+            qualities = player.currentTracks.groups
+                .filter { it.type == C.TRACK_TYPE_VIDEO }
+                .sumOf { g -> (0 until g.length).count { g.isTrackSupported(it) } },
+            qualityAuto = isQualityAuto,
             live = isLiveStream,
         )
     }
@@ -1167,6 +1205,17 @@ class PlayerEngine(
         }
         val dataSourceFactory = DefaultDataSource.Factory(context, upstream)
             .setTransferListener(streamTransfers)
+        // A raw channel looks after its own connection. Asked per stream, like
+        // the cache above, and only for media that is not a playlist.
+        val steadyFactory = SteadyLiveSource.Factory(
+            upstream = dataSourceFactory,
+            status = steady,
+            cancelled = { calls.current.session.let { session -> { calls.isCancelled(session) } } },
+            events = steadyEvents,
+        )
+        val progressiveFactory = androidx.media3.datasource.DataSource.Factory {
+            (if (isLiveStream) steadyFactory else dataSourceFactory).createDataSource()
+        }
 
         val extMode = AudioDecoding.extensionRendererMode(decoderMode)
         val renderers = DefaultRenderersFactory(context)
@@ -1437,7 +1486,7 @@ class PlayerEngine(
         // set on the wrapper, which applies them to both factories.
         val mediaSourceFactory = HlsAwareMediaSourceFactory(
             fallback = DefaultMediaSourceFactory(
-                dataSourceFactory,
+                progressiveFactory,
                 WholeFrameExtractors(extractors, plan.tsPayloadFlags, tsCaptionFormats, plan.tsTimestampSearchBytes),
             ),
             dataSourceFactory = dataSourceFactory,
@@ -1660,6 +1709,21 @@ class PlayerEngine(
 
         player.addListener(object : Player.Listener {
             override fun onPlayerError(err: PlaybackException) {
+                // A line that is cut within seconds, over and over, is being
+                // used by another device. Going on would knock that one off
+                // every time as well.
+                if (LiveRecovery.gaveUpIn(err) == SteadyStream.Why.CUT_SHORT) {
+                    failStream(PlaybackWatchdog.FailReason.LINE_IN_USE, 0, PlaybackWatchdog.CUT_SHORT_MESSAGE)
+                    return
+                }
+                // A channel that was playing comes back, whatever the network
+                // or the panel has just said. See LivePatience.
+                if (keepsGoing() && LiveRecovery.mayPass(err.errorCode) &&
+                    !LiveRecovery.certificateFailureIn(err)
+                ) {
+                    rejoin(err)
+                    return
+                }
                 // Fail fast first. An expired line (401/403), a line at its
                 // connection cap (Xtream's 458), a stream that was never there
                 // (404 before anything played), a refused certificate, or the
@@ -1785,6 +1849,7 @@ class PlayerEngine(
                         error.value = null
                         reconnecting.value = false
                         bufferingSinceMs = 0L
+                        doorTries = 0
                         // A stream that has played for a decent stretch has
                         // proved itself; forgive its earlier stumbles so a
                         // multi-hour session doesn't slowly exhaust its
@@ -1996,6 +2061,8 @@ class PlayerEngine(
         hasPlayedThisStream = false
         stallLog.beginStream(android.os.SystemClock.elapsedRealtime())
         restarts.beginStream()
+        patience.reset()
+        doorTries = 0
         triedFallback.value = false
         forcedMimeType = forceMimeType
         screenForcedMimeType = forceMimeType
@@ -2091,6 +2158,8 @@ class PlayerEngine(
         hasPlayedThisStream = false
         stallLog.beginStream(android.os.SystemClock.elapsedRealtime())
         restarts.beginStream()
+        patience.reset()
+        doorTries = 0
         candidateQueue = expanded.drop(1).toMutableList()
         candidateLive = live
         candidateStartMs = startPositionMs
@@ -2114,6 +2183,15 @@ class PlayerEngine(
         if (!isRecovery) {
             recoveryAttempt = 0
             playbackError.value = null
+            error.value = null
+            // A quality picked by hand is for what it was picked on. The next
+            // channel is often sent in the same set of qualities, and would
+            // have been held to the last one's without anything saying so.
+            if (trackSelector.parameters.overrides.isNotEmpty()) {
+                trackSelector.parameters = trackSelector.buildUponParameters()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    .build()
+            }
         }
         // Same channel keeps its recovery history across restarts and URL
         // shapes; a new channel starts at the bottom of the ladder. The key is
@@ -2132,19 +2210,21 @@ class PlayerEngine(
         // A new stream is a new measurement. Carrying the old frame rate over
         // would hand RefreshRateMatcher the previous channel's rate and switch
         // the display to it before a single frame of this one has rendered.
-        declaredFps = 0f
-        measuredFps = 0f
-        latchedFps = 0f
-        fpsLatch.reset()
+        // The same channel again keeps its own: measuring it a second time
+        // could only blank the television again.
+        if (!isRecovery) {
+            declaredFps = 0f
+            measuredFps = 0f
+            latchedFps = 0f
+            fpsLatch.reset()
+        }
         lastRenderedFrames = 0L
         lastRenderSampleNs = 0L
-        error.value = null
+        longestQuietMs = 0L
         seekSupport.value = SeekSupport.UNKNOWN
         isLiveStream = live
         playingSinceMs = 0L
         bufferingSinceMs = 0L
-        pacedSlowSinceMs = 0L
-        lastPreventiveRefreshAtMs = 0L
         resetPacing()
         val builder = MediaItem.Builder().setUri(url).apply {
             // Pin the MIME type when the caller asked us to skip container
@@ -2155,20 +2235,13 @@ class PlayerEngine(
             // every candidate so walking the fallback chain does not blank the
             // title on the system's transport controls. See PlaybackSession.
             pendingMetadata?.let { setMediaMetadata(it) }
+            // Played at the speed it is broadcast, and as far behind the live
+            // edge as the playlist asks for, which is three segments when it
+            // does not say. See BufferProfiles, "How far behind the edge".
             if (live) setLiveConfiguration(
                 MediaItem.LiveConfiguration.Builder()
-                    // Sit a fixed distance behind the live edge rather than
-                    // wherever the panel's playlist lands us. See
-                    // BufferProfiles.LIVE_TARGET_OFFSET_MS for why.
-                    .setTargetOffsetMs(BufferProfiles.LIVE_TARGET_OFFSET_MS)
-                    .setMaxPlaybackSpeed(1.03f)
-                    // Without a minimum the offset control loop is one-way: it
-                    // can speed up to close a gap but never ease off to open
-                    // one, so a player that drifts up to the edge — which is
-                    // the state being corrected here — has no way back to the
-                    // target. 3 % either side is below the threshold where
-                    // pitch correction becomes audible.
-                    .setMinPlaybackSpeed(0.97f)
+                    .setMinPlaybackSpeed(1f)
+                    .setMaxPlaybackSpeed(1f)
                     .build()
             )
             // A licence server the playlist named. Inline ClearKey is not
@@ -2232,7 +2305,11 @@ class PlayerEngine(
                 override fun prepare() = player.prepare()
             },
         ).switch(previousSession)
-        player.playWhenReady = true
+        if (cancelledOnLastZap > 0) {
+            tv.enktel.app.data.net.LineLimits.noteLetGo(android.os.SystemClock.elapsedRealtime())
+        }
+        // Coming back must not start a channel the viewer has paused meanwhile.
+        if (!isRecovery) player.playWhenReady = true
     }
 
     /**
@@ -2521,6 +2598,16 @@ class PlayerEngine(
         return out
     }
 
+    /**
+     * Whether the player chooses the picture quality itself. False when the
+     * viewer has picked one of the qualities of what is playing now.
+     */
+    val isQualityAuto: Boolean
+        get() {
+            val picked = trackSelector.parameters.overrides
+            return player.currentTracks.groups.none { it.type == C.TRACK_TYPE_VIDEO && it.mediaTrackGroup in picked }
+        }
+
     /** Apply a manual track override, or clear the override to fall back
      *  to the AdaptiveTrackSelection factory. For video specifically,
      *  `choice == null` means "let ExoPlayer pick adaptively" (does NOT
@@ -2643,6 +2730,7 @@ class PlayerEngine(
             player.clearMediaItems()
         }
         runCatching { http.connectionPool.evictAll() }
+        tv.enktel.app.data.net.LineLimits.noteLetGo(android.os.SystemClock.elapsedRealtime())
     }
 
     fun release() {
@@ -2658,13 +2746,28 @@ class PlayerEngine(
         // playback thread (the builder's release timeout, set above), so a
         // wedged OEM codec costs a log line rather than a hung UI.
         runCatching { player.stop() }
+        tv.enktel.app.data.net.LineLimits.noteLetGo(android.os.SystemClock.elapsedRealtime())
         runCatching { player.release() }
             .onFailure { android.util.Log.w("PlayerEngine", "release failed", it) }
     }
 
     private companion object {
-        /** Reconnect attempts before a stream is declared dead. */
+        /**
+         * Reconnect attempts before a film, or a channel that has never
+         * played, is declared dead. See [LivePatience] for one that has.
+         */
         const val MAX_LIVE_RECONNECTS = 8
+
+        /** How long to stay outside when a panel still counts the last channel. */
+        val DOOR_WAITS_MS = longArrayOf(1_000, 2_000, 3_000, 5_000)
+
+        /** When the network changes, a connection this quiet belongs to the old one. */
+        const val NEW_NETWORK_QUIET_MS = 1_500L
+
+        // See hangUpIfDead.
+        const val DEAD_LINE_BUFFER_MS = 3_000L
+        const val DEAD_LINE_MIN_MS = 12_000L
+        const val DEAD_LINE_MAX_MS = 25_000L
 
         /** How often the watchdog samples the player. */
         const val WATCHDOG_TICK_MS = 1_000L

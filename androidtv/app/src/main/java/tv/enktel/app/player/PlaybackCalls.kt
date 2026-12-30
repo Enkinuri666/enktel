@@ -92,6 +92,7 @@ class PlaybackCalls(private val client: OkHttpClient) : Call.Factory {
      */
     fun cancel(session: Long): Int {
         if (session <= 0) return 0
+        cancelledUpTo = maxOf(cancelledUpTo, session)
         val d = client.dispatcher
         var n = 0
         for (call in d.runningCalls() + d.queuedCalls()) {
@@ -103,8 +104,30 @@ class PlaybackCalls(private val client: OkHttpClient) : Call.Factory {
         return n
     }
 
+    /**
+     * Drop [session]'s connections without ending the session. The stream
+     * opens the next one itself. For a connection that is open and dead.
+     */
+    fun hangUp(session: Long) {
+        val d = client.dispatcher
+        for (call in d.runningCalls()) {
+            if (call.request().tag(Tag::class.java)?.session == session) call.cancel()
+        }
+    }
+
+    /**
+     * Whether [session] is over. A channel that opens its next connection by
+     * itself asks first; see SteadyLiveSource. Sessions are numbered upwards,
+     * so everything before one that was cancelled is over as well.
+     */
+    fun isCancelled(session: Long): Boolean = session <= cancelledUpTo
+
+    @Volatile
+    private var cancelledUpTo = 0L
+
     /** Cancel everything this instance has open, whichever session made it. */
     fun cancelAll(): Int {
+        cancelledUpTo = maxOf(cancelledUpTo, current.session)
         val d = client.dispatcher
         var n = 0
         for (call in d.runningCalls() + d.queuedCalls()) {
