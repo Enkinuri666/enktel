@@ -1,6 +1,7 @@
 package tv.enktel.app.player
 
 import android.os.SystemClock
+import androidx.media3.common.Format
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.chunk.Chunk
@@ -74,7 +75,7 @@ class QuickAdaptation : AdaptiveTrackSelection.Factory() {
                 sinceMs = now
                 return false
             }
-            val loading = indexOf(loadingChunk.trackFormat)
+            val loading = quality(loadingChunk.trackFormat)
             if (loading < 0) return false
             // Tracks are in order of bitrate, the highest first.
             val lowest = length() - 1
@@ -92,6 +93,20 @@ class QuickAdaptation : AdaptiveTrackSelection.Factory() {
             }
             android.util.Log.i("PlayerEngine", "segment will be late at ${rate / 1000} kbps, fetching it in a lower quality")
             return isTrackExcluded(loading, now)
+        }
+
+        /**
+         * Which of the qualities [format] is, or -1. HLS gives the segment the
+         * playlist's description of it and the selection one filled in from
+         * the video itself, so the two are never the same object, which is all
+         * that [indexOf] looks at.
+         */
+        private fun quality(format: Format): Int {
+            indexOf(format).let { if (it >= 0) return it }
+            return (0 until length()).firstOrNull { i ->
+                val f = getFormat(i)
+                f.bitrate == format.bitrate && (f.id == null || format.id == null || f.id == format.id)
+            } ?: -1
         }
     }
 

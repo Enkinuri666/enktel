@@ -45,11 +45,16 @@ class LongPlayLab {
         "hls4-dates" to (Rules(hlsDates = true, hlsSegmentSec = 4) to Setup(90, "m3u8")),
         "hls-token" to (Rules(tokenLifeMs = 40_000) to Setup(120, "m3u8")),
         "hls-abr" to (
-            Rules(linkBps = { t -> if (t in 60_000..120_000) 800_000 else 12_000_000 }) to Setup(190, "m3u8", line = 0)
+            Rules(linkBps = { t -> if (t in 60_000..120_000) 800_000 else 12_000_000 }) to
+                Setup(190, "m3u8", line = 0, without = TestViewer.CROPS_WHEN_IT_GROWS)
+        ),
+        "hls4-abr-default-decoder" to (
+            Rules(hlsSegmentSec = 4, linkBps = { t -> if (t in 60_000..120_000) 800_000 else 12_000_000 }) to
+                Setup(190, "m3u8", line = 0)
         ),
         "hls4-abr" to (
             Rules(hlsSegmentSec = 4, linkBps = { t -> if (t in 60_000..120_000) 800_000 else 12_000_000 }) to
-                Setup(190, "m3u8", line = 0)
+                Setup(190, "m3u8", line = 0, without = TestViewer.CROPS_WHEN_IT_GROWS)
         ),
         // An evening: the panel hangs up every ten minutes and takes three
         // seconds to notice, or its addresses run out every quarter of an hour.
@@ -69,7 +74,7 @@ class LongPlayLab {
         assumeTrue(names.isNotEmpty())
         for (name in names) {
             val (rules, setup) = cases.getValue(name)
-            val q = if (name.endsWith("abr")) listOf("low", "mid", "high") else listOf("low")
+            val q = if ("-abr" in name) listOf("low", "mid", "high") else listOf("low")
             val every = setup.forSec * 1000L / 20
             var next = every
             val seen = TestViewer.watch(

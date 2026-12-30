@@ -190,7 +190,10 @@ class FakePanel(private val qualities: List<TestBroadcast>, private val rules: R
             val target = line.split(' ')[1]
             val path = target.substringBefore('?')
             val given = target.substringAfter("given=", "").substringBefore('&').toLongOrNull() ?: 0
-            val stale = rules.tokenLifeMs > 0 && nowMs() - given > rules.tokenLifeMs
+            // The segments of a playlist outlast its own address by a little,
+            // or the last one read would name segments nobody could fetch.
+            val life = rules.tokenLifeMs + if (path.endsWith(".ts")) SEGMENT_GRACE_MS else 0
+            val stale = rules.tokenLifeMs > 0 && nowMs() - given > life
             when {
                 path.startsWith("/live/") -> {
                     Thread.sleep(rules.redirectDelayMs)
@@ -373,6 +376,8 @@ class FakePanel(private val qualities: List<TestBroadcast>, private val rules: R
     companion object {
         /** Broadcast that already happened when the panel starts, so a burst or a playlist has something to hold. */
         const val LEAD_IN_SEC = 80
+
+        private const val SEGMENT_GRACE_MS = 30_000L
 
         /** Width, height and advertised bits a second of each quality make-test-channel.sh draws. */
         val QUALITIES = listOf(Triple(352, 240, 520_000), Triple(528, 360, 960_000), Triple(704, 480, 1_800_000))

@@ -110,7 +110,7 @@ class LiveChannelTest {
         for (segmentSec in listOf(4, 10)) {
             val s = watch(
                 Rules(hlsSegmentSec = segmentSec, linkBps = { if (it in slow) 700_000 else 12_000_000 }),
-                Setup(165, "m3u8", line = 0), "low", "mid", "high",
+                Setup(165, "m3u8", line = 0, without = TestViewer.CROPS_WHEN_IT_GROWS), "low", "mid", "high",
             )
             assertPlaysOn(s)
             val heights = s.heights.map { it.second }

@@ -39,6 +39,8 @@ object TestViewer {
         val engineForLive: Boolean = true,
         val httpEngine: Boolean = false,
         val minBufferMs: Int = 0,
+        /** Decoders the app is not to use. See [CROPS_WHEN_IT_GROWS]. */
+        val without: Set<String> = emptySet(),
         /** Called every quarter second with the time watched so far. */
         val onTick: (Long) -> Unit = {},
     )
@@ -63,15 +65,25 @@ object TestViewer {
         val streams: List<FakePanel.Stream>,
         val segments: List<FakePanel.Segment>,
         val refusals: Int,
+        val decoder: String = "",
+        /** Picture height as the player has it, each time it changed, and when. */
+        val sizes: List<Pair<Long, Int>> = emptyList(),
     ) {
         val stalledMs get() = stalls.sumOf { it.second }
 
         override fun toString() =
             "first=${firstPictureMs}ms stalls=${stalls.size} (${stalledMs}ms: ${stalls.take(12)}) replayed=${replayedMs}ms " +
-                "skipped=${skippedMs}ms stillAtEnd=${stillMs}ms heights=$heights pictures=$pictures unreadable=$unreadable " +
+                "skipped=${skippedMs}ms stillAtEnd=${stillMs}ms heights=$heights sizes=$sizes decoder=$decoder pictures=$pictures unreadable=$unreadable " +
                 "restarts=$restarts error=$error refusals=$refusals streams=${streams.size} ${streams.take(12)}" +
                 if (segments.isEmpty()) "" else " segments=${segments.size} ${segments.takeLast(40).map { "${it.atMs / 1000}s:q${it.quality}#${it.number}" }}"
     }
+
+    /**
+     * The emulator's own decoder. When the picture gets larger in the middle
+     * of a channel it goes on handing over the smaller size, and shows the
+     * top left corner.
+     */
+    val CROPS_WHEN_IT_GROWS = setOf("c2.goldfish.h264.decoder", "OMX.android.goldfish.h264.decoder")
 
     const val STALL_MS = 700L
     private const val STEP_MS = 250L
@@ -80,6 +92,7 @@ object TestViewer {
     fun watch(panel: FakePanel, setup: Setup): Seen {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         DecoderBlacklist.clear()
+        setup.without.forEach(DecoderBlacklist::add)
         LineLimits.publish(setup.line)
         val eye = Eye(panel)
         val engine = onMain {
@@ -93,13 +106,16 @@ object TestViewer {
             }
         }
         val start = SystemClock.elapsedRealtime()
+        val sizes = mutableListOf<Pair<Long, Int>>()
         while (SystemClock.elapsedRealtime() - start < setup.forSec * 1000L) {
-            onMain { engine.push() }
+            val height = onMain { engine.push(); engine.player.videoSize.height }
+            if (height != (sizes.lastOrNull()?.second ?: 0)) sizes += (SystemClock.elapsedRealtime() - start) to height
             setup.onTick(SystemClock.elapsedRealtime() - start)
             Thread.sleep(STEP_MS)
         }
         val (restarts, error) = onMain { engine.diagnostics.value.restarts to engine.error.value }
-        val seen = eye.close(restarts, error)
+        val decoder = onMain { engine.diagnostics.value.videoDecoder }
+        val seen = eye.close(restarts, error).copy(decoder = decoder, sizes = sizes)
         onMain { engine.release() }
         panel.close()
         return seen
@@ -149,7 +165,12 @@ object TestViewer {
                 val x = (bar * 2 + 1) * image.width / (TestBroadcast.BARS * 2)
                 plane.buffer.get(row + x * plane.pixelStride).toInt() and 0xFF > 126
             }
-            if (clock < 0) { unreadable++; return }
+            if (clock < 0) {
+                if (unreadable++ % 100 == 0) {
+                    android.util.Log.i("LongPlayLab", "unreadable at ${at}ms: ${image.width}x${image.height}, crop ${image.cropRect}, row ${plane.rowStride}")
+                }
+                return
+            }
             val sec = panel.broadcastSecond(clock.toDouble() / TestBroadcast.TICKS_PER_SECOND)
             if (firstAt < 0) {
                 firstAt = at
