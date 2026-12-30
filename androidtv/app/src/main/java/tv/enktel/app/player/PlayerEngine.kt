@@ -1127,7 +1127,7 @@ class PlayerEngine(
         )
         val loadControl = DefaultLoadControl.Builder()
             .setAllocator(allocator)
-            .setBufferDurationsMs(bw.minMs, bw.maxMs, bw.playMs, bw.rebufMs)
+            .setBufferDurationsMs(BufferProfiles.loadAgainBelowMs(bw, live), bw.maxMs, bw.playMs, bw.rebufMs)
             // Keep 60 s behind the playhead so instant-rewinds inside DVR-style
             // catch-up don't force a re-fetch, and short backward skips stay
             // smooth. Not on live: a back buffer there is 60 s of memory held
@@ -1138,8 +1138,9 @@ class PlayerEngine(
             // just because we downloaded "enough bytes" — better on high-bitrate 4K
             // where a small byte count still represents seconds of runway.
             // Except on a low-RAM device, where the byte ceiling below has to
-            // bind or a 4K film runs the heap out. See BufferProfiles.prioritizeTime.
-            .setPrioritizeTimeOverSizeThresholds(BufferProfiles.prioritizeTime(lowRam))
+            // bind or a 4K film runs the heap out, and on live, which is kept
+            // full. See BufferProfiles.prioritizeTime.
+            .setPrioritizeTimeOverSizeThresholds(BufferProfiles.prioritizeTime(lowRam, live))
             // A byte ceiling from the heap the app is actually given, on a
             // low-RAM device only; Media3's own target everywhere else. See
             // BufferProfiles.targetBufferBytes.

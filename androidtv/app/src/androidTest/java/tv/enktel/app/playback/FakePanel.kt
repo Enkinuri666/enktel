@@ -97,6 +97,9 @@ class FakePanel(private val qualities: List<TestBroadcast>, private val rules: R
         @Volatile var refused = false
         @Volatile var why = ""
         @Volatile internal var kill: OverLimit? = null
+
+        /** Ended by the panel to let a newer viewer in, so it does not count any more. */
+        @Volatile internal var madeRoom = false
         override fun toString() =
             "#$id at=${atMs}ms ${if (otherDevice) "OTHER DEVICE " else ""}${if (ranged) "ranged " else ""}" +
                 "first=${firstSecond}s sent=${sentSeconds}s ended=${if (endedAtMs < 0) "open" else "${endedAtMs}ms"} $why"
@@ -295,12 +298,13 @@ class FakePanel(private val qualities: List<TestBroadcast>, private val rules: R
         synchronized(streams) {
             val now = nowMs()
             val open = streams.filter {
-                !it.refused && it.kill == null && (it.endedAtMs < 0 || now - it.endedAtMs < rules.releaseLagMs)
+                !it.refused && !it.madeRoom && (it.endedAtMs < 0 || now - it.endedAtMs < rules.releaseLagMs)
             }
             if (open.size >= rules.maxConnections) {
                 refuse = rules.overLimit == OverLimit.REFUSE_NEW || rules.overLimit == OverLimit.REFUSE_AND_CLOSE
                 if (rules.overLimit != OverLimit.REFUSE_NEW) {
                     open.take(open.size - rules.maxConnections + 1).forEach { old ->
+                        old.madeRoom = true
                         thread(isDaemon = true) {
                             Thread.sleep(rules.overLimitLagMs)
                             old.kill = rules.overLimit

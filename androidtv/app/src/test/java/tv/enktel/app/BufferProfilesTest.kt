@@ -162,5 +162,20 @@ class BufferProfilesTest {
     fun timeOverridesBytesOnlyWhereMemoryAllows() {
         assertTrue(BufferProfiles.prioritizeTime(lowRam = false))
         assertTrue(!BufferProfiles.prioritizeTime(lowRam = true))
+        assertTrue(!BufferProfiles.prioritizeTime(lowRam = false, live = true))
+    }
+
+    @Test
+    fun aLiveChannelIsKeptFull() {
+        for (profile in listOf("low", "balanced", "large")) {
+            for (override in listOf(0, 8_000, 60_000)) {
+                val live = BufferProfiles.withMinOverride(BufferProfiles.window(profile, live = true, isTv = false), override)
+                assertEquals(live.maxMs, BufferProfiles.loadAgainBelowMs(live, live = true))
+                // What Media3 asserts of the four numbers it is given.
+                assertTrue(live.rebufMs <= BufferProfiles.loadAgainBelowMs(live, live = true))
+                val film = BufferProfiles.withMinOverride(BufferProfiles.window(profile, live = false, isTv = false), override)
+                assertEquals(film.minMs, BufferProfiles.loadAgainBelowMs(film, live = false))
+            }
+        }
     }
 }

@@ -49,7 +49,8 @@ object BufferProfiles {
     /**
      * The four numbers `DefaultLoadControl.Builder.setBufferDurationsMs` takes.
      *
-     * @param minMs below this, the player resumes pulling from the network
+     * @param minMs what the player calls a healthy buffer. For a film it also
+     *   resumes pulling from the network below this; see [loadAgainBelowMs]
      * @param maxMs the player never holds more than this
      * @param playMs how much is needed before playback starts — this is
      *   time-to-first-frame, and on live it is how fast a channel zap feels
@@ -127,8 +128,27 @@ object BufferProfiles {
      * device with memory to spare, and exactly how a 4K film runs a 1 GB stick
      * out of heap. So the byte ceiling only binds on low-RAM devices, where
      * it is the thing standing between a stall and an OutOfMemoryError.
+     *
+     * And on live, whose minimum is the whole window (see [loadAgainBelowMs]):
+     * with time first, forty seconds of a 4K channel would be held whatever
+     * they weigh.
      */
-    fun prioritizeTime(lowRam: Boolean): Boolean = !lowRam
+    fun prioritizeTime(lowRam: Boolean, live: Boolean = false): Boolean = !lowRam && !live
+
+    /**
+     * How low the buffer may run before the player loads again, which is what
+     * Media3 means by the minimum.
+     *
+     * A film can run down to [Window.minMs]: the rest of it is a request away.
+     * A live channel is kept full. The player used to fill up to
+     * [Window.maxMs], stop, and let the picture eat the lot down to four
+     * seconds before it asked for more. On HLS that threw away the thirty
+     * seconds a channel starts behind the broadcast, so a line that got slow at
+     * the wrong moment had four seconds to be found out in. On a raw channel it
+     * left the connection unread for as long, and a panel hangs up on a viewer
+     * who does not read.
+     */
+    fun loadAgainBelowMs(w: Window, live: Boolean): Int = if (live) w.maxMs else w.minMs
 
     /**
      * The window for [profile], adjusted for what is actually playing.
