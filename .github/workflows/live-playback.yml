@@ -63,7 +63,10 @@ jobs:
       # Made here rather than committed. See TestBroadcast.kt.
       - name: Make the test channel
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          # A mirror that stops answering would hold the job until it times out.
+          for _ in 1 2 3; do
+            sudo timeout 150 sh -c 'apt-get update -qq && apt-get install -y -qq ffmpeg' && break
+          done
           bash ../.github/scripts/make-test-channel.sh app/src/androidTest/assets/live
 
       - name: Build
