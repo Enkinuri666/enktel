@@ -824,7 +824,15 @@ class PlayerEngine(
         android.util.Log.i("PlayerEngine", "watchdog: ${r.tier} on ${r.signal} (attempt ${r.attempt}, rescue ${r.rescue})")
         if (r.tier != PlaybackWatchdog.Tier.RESYNC) restarts.onEnded(LiveRestarts.Cause.WATCHDOG)
         when (r.tier) {
-            PlaybackWatchdog.Tier.RESYNC, PlaybackWatchdog.Tier.TIER_1 -> {
+            PlaybackWatchdog.Tier.RESYNC, PlaybackWatchdog.Tier.TIER_1 -> if (
+                r.signal == PlaybackWatchdog.Signal.BUFFERING_TIMEOUT && steady.isActive
+            ) {
+                // A raw channel that has run dry on an open connection. Going to
+                // the live edge would start it over with seconds already shown.
+                // Hung up on, it opens the next connection and goes on from here.
+                calls.hangUp(callSession)
+                watchdog.onRecoveryApplied(System.currentTimeMillis())
+            } else {
                 // Soft kick: the live edge on a channel, a small re-seek on a
                 // film. Clears segment drift and a pinned PTS without touching
                 // the connection.
