@@ -60,10 +60,13 @@ class TsSplice {
         var raw = -1L
         /** What is added to this track's stamps on the way out. */
         var shift = 0L
+        /** The last stamp let out. */
+        var out = 0L
         /** The usual distance from one stamp to the next. */
         var step = 3_600L
-        /** Closed until a stamp later than [raw]. */
+        /** Closed until a stamp that comes out [closedFor] later than [out]. */
         var closed = false
+        var closedFor = 1L
         /** Its clock has jumped and the programme's has not yet: closed until it is back beside the leader. */
         var adrift = false
         val shut: Boolean get() = closed || adrift
@@ -103,7 +106,6 @@ class TsSplice {
     private var leaderSeen = false
     private var gap = false
     private var gapSinceMs = 0L
-    private var sameClock = true
 
     /** Bytes ready to be [take]n. */
     val available: Int get() = outLen - outAt
@@ -178,7 +180,7 @@ class TsSplice {
         }
         // Half a packet is no use: the next connection brings all of it.
         if (kind == Kind.TS) workLen = 0
-        if (looking && gap) start(Join.AFTER_A_GAP, sameClock)
+        if (looking && gap) start(Join.AFTER_A_GAP)
     }
 
     private fun decide(atEnd: Boolean): Boolean {
@@ -241,11 +243,11 @@ class TsSplice {
                     // The pictures here lean on ones that never arrived. Wait
                     // a moment for one that stands by itself, and take them
                     // as they are if none comes.
-                    if (!gap) { gap = true; gapSinceMs = nowMs; sameClock = ahead in 0..SAME_CLOCK }
+                    if (!gap) { gap = true; gapSinceMs = nowMs }
                     val whole = randomAccess(b, at)
                     if (whole) heldLen = 0
                     hold(b, at)
-                    if (whole || nowMs - gapSinceMs > KEY_MS || heldLen >= MAX_HELD) start(Join.AFTER_A_GAP, sameClock)
+                    if (whole || nowMs - gapSinceMs > KEY_MS || heldLen >= MAX_HELD) start(Join.AFTER_A_GAP)
                     return
                 }
                 ahead > 0 -> {
@@ -282,7 +284,7 @@ class TsSplice {
         heldLen += PACKET
     }
 
-    private fun start(how: Join, sameClock: Boolean = true) {
+    private fun start(how: Join) {
         looking = false
         gap = false
         lastJoin = how
@@ -295,8 +297,9 @@ class TsSplice {
             if (pid(held, i) == leader) stamp(held, i).takeIf { it >= 0 } else null
         }
         val d = apart(first, lead.raw)
-        if (d < 0 || d > MAX_HOLE) {
-            val shift = (lead.raw + lead.shift + lead.step - first) and STAMP_MASK
+        val moved = d < 0 || d > MAX_HOLE
+        if (moved) {
+            val shift = (lead.out + lead.step - first) and STAMP_MASK
             for (t in tracks) t.shift = shift
             clockJumps++
             lead.raw = (first - lead.step) and STAMP_MASK
@@ -305,7 +308,11 @@ class TsSplice {
             // The leader goes on from what was held; the others from where
             // their own clocks had got to.
             t.adrift = false
-            t.closed = t !== lead && t.raw >= 0 && sameClock && how != Join.BEHIND
+            t.closed = t !== lead && t.raw >= 0
+            // A unit of sound is a good tenth of a second long. On the same
+            // clock the next one begins where the last one ended; on a clock
+            // that was moved it may begin inside it.
+            t.closedFor = if (moved) maxOf(1L, t.step - 900) else 1L
         }
         // The reader must notice the join, or it would glue the end of a cut
         // picture to the start of a whole one. A counter that skips tells it.
@@ -341,9 +348,12 @@ class TsSplice {
                 tracks += track
                 if (leader < 0 || (track.video && !lead.video)) leader = pid
             }
-            if (track.closed && apart(stamp, track.raw).let { it > 0 || it < -SAME_CLOCK }) track.closed = false
+            if (track.closed && apart((stamp + track.shift) and STAMP_MASK, track.out).let { it >= track.closedFor || it < -SAME_CLOCK }) track.closed = false
             if (track.adrift && apart(stamp, lead.raw) in -BESIDE..BESIDE) { track.adrift = false; track.raw = -1 }
-            if (!track.shut) follow(track, stamp)
+            if (!track.shut) {
+                follow(track, stamp)
+                if (!track.shut) track.out = (stamp + track.shift) and STAMP_MASK
+            }
         }
         if (track != null && track.shut) return
 
@@ -356,7 +366,7 @@ class TsSplice {
     /** Take [stamp] as [track]'s next, moving the track's clock when the stream's has jumped. */
     private fun follow(track: Track, stamp: Long) {
         val d = if (track.raw >= 0) apart(stamp, track.raw) else 0L
-        if (track.raw >= 0 && d in 1..MAX_STEP) track.step = d
+        if (track.raw >= 0 && d in 1..(if (track.video) MAX_PICTURE_STEP else MAX_SOUND_STEP)) track.step = d
         val jumped = track.raw < 0 || d < -MAX_BACK || d > MAX_AHEAD
         if (!jumped) {
             track.raw = stamp
@@ -369,7 +379,7 @@ class TsSplice {
             near != null -> {
                 // The two may not have broken off at the same moment. Neither
                 // may go back, and they stay together, so both wait for the later.
-                val back = apart((track.raw + track.shift + track.step) and STAMP_MASK, (stamp + near.shift) and STAMP_MASK)
+                val back = apart((track.out + track.step) and STAMP_MASK, (stamp + near.shift) and STAMP_MASK)
                 if (track.own && track.raw >= 0 && back in 1..MAX_BACK) {
                     for (t in tracks) if (t !== track && t.raw >= 0 && apart(stamp, t.raw) in -MAX_AHEAD..MAX_AHEAD) t.shift = (t.shift + back) and STAMP_MASK
                 }
@@ -377,7 +387,7 @@ class TsSplice {
             }
             track.raw < 0 -> track.shift = lead.shift
             track.own || track === lead -> {
-                track.shift = (track.raw + track.shift + track.step - stamp) and STAMP_MASK
+                track.shift = (track.out + track.step - stamp) and STAMP_MASK
                 clockJumps++
             }
             // Dolby sound, subtitles: these can fall silent for minutes, so a
@@ -471,8 +481,9 @@ class TsSplice {
         /** Backward, more than this is: one second. */
         private const val MAX_BACK = 90_000L
 
-        /** The longest gap taken for a track's usual step. */
-        private const val MAX_STEP = 9_000L
+        /** The longest gap taken for a track's usual step: a tenth of a second between pictures, half for sound. */
+        private const val MAX_PICTURE_STEP = 9_000L
+        private const val MAX_SOUND_STEP = 45_000L
 
         /** How long to wait after a hole for a picture that stands by itself. */
         private const val KEY_MS = 700L
