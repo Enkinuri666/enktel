@@ -156,6 +156,11 @@ class PlaybackWatchdog(
         val bufferedMs: Long = 0,
         /** Since the stream's connection last delivered anything; 0 when it just did or it is not known. */
         val silentMs: Long = 0,
+        /**
+         * The channel is already opening its next connection by itself; see
+         * SteadyStream. A restart from here would only hang up on that.
+         */
+        val reconnecting: Boolean = false,
     )
 
     enum class State { IDLE, BUFFERING, READY, ENDED }
@@ -288,6 +293,11 @@ class PlaybackWatchdog(
 
         forgetIfClean(s)
 
+        if (s.state == State.BUFFERING && s.reconnecting) {
+            bufferingSinceMs = 0L
+            rearmCounters(s)
+            return Decision.None
+        }
         if (s.state == State.BUFFERING) {
             if (bufferingSinceMs == 0L) {
                 bufferingSinceMs = s.nowMs
@@ -412,6 +422,19 @@ class PlaybackWatchdog(
         failed = true
         snapshot = snapshot.copy(phase = Phase.FAILED, failReason = reason)
         return Decision.Fail(reason, httpCode)
+    }
+
+    /**
+     * The same stream again, from the bottom of the ladder.
+     *
+     * For a live channel that has been playing: running out of attempts ends
+     * this round, not the channel. See LivePatience.
+     */
+    fun startOver() {
+        streamKey?.let { key ->
+            streamKey = null
+            beginStream(key)
+        }
     }
 
     /** The engine has acted on a [Decision.Recover]; start measuring afresh. */
@@ -553,6 +576,10 @@ class PlaybackWatchdog(
             HTTP_NOT_FOUND -> if (hasPlayed) null else FailReason.NOT_FOUND
             else -> null
         }
+
+        const val CUT_SHORT_MESSAGE =
+            "The panel keeps closing this channel after a few seconds. This line is probably in use on another device. " +
+                "Stop playback there, then try again."
 
         /** What the viewer is told. */
         fun messageFor(reason: FailReason, httpCode: Int = 0): String = when (reason) {

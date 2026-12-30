@@ -794,13 +794,17 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
             modifier = Modifier.fillMaxSize(),
         )
 
+        val stillTrying by engine.reconnecting.collectAsStateWithLifecycle()
         if (playError != null) {
             Box(Modifier.align(Alignment.Center)) {
                 Column(
                     Modifier.background(EnktelSurface.copy(0.9f), RoundedCornerShape(12.dp)).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("Playback error: $playError", color = EnktelLive, fontSize = 14.sp)
+                    Text(
+                        if (stillTrying) playError.orEmpty() else "Playback error: $playError",
+                        color = if (stillTrying) EnktelText else EnktelLive, fontSize = 14.sp,
+                    )
                     Spacer(Modifier.height(10.dp))
                     Text(
                         if (tv.enktel.app.BuildConfig.FLAVOR == "mobile")
@@ -1134,13 +1138,17 @@ fun LivePlayerScreen(graph: AppGraph, nav: NavHostController, initialChannelKey:
                 "video" -> "Video Quality"
                 else -> "Subtitles"
             }
+            val tracks = engine.tracksOf(type)
+            val auto = engine.isQualityAuto
             TrackPicker(
                 title = title,
                 // Video: "Auto" resets to adaptive; Subs: "Off" disables text
                 // rendering; Audio: no off option (a track must be selected).
                 allowOff = trackMenu == "subs" || trackMenu == "video",
-                offLabel = if (trackMenu == "video") "Auto (adaptive)" else "Off",
-                tracks = engine.tracksOf(type),
+                offLabel = if (trackMenu == "video") engine.qualityLabel(tracks.size) else "Off",
+                offSelected = if (trackMenu == "video") auto else tracks.none { it.selected },
+                note = if (trackMenu == "video") engine.qualityNote(tracks.size) else null,
+                tracks = if (trackMenu == "video") tv.enktel.app.player.VideoQuality.rows(tracks, auto) else tracks,
                 onPick = { choice ->
                     engine.selectTrack(type, choice)
                     toaster.info(
@@ -1406,6 +1414,10 @@ private fun StatsOverlay(
         Text("Resolution  ${s.width}×${s.height} @ $fps", color = Color.White, fontSize = 12.sp)
         Text("Video  ${s.videoCodec.ifBlank { "—" }}  ·  Audio  ${s.audioCodec.ifBlank { "—" }}", color = Color.White, fontSize = 12.sp)
         Text("Bitrate  ${if (s.videoBitrate > 0) "${s.videoBitrate / 1000} kbps" else "—"}", color = Color.White, fontSize = 12.sp)
+        Text(
+            "Quality  ${tv.enktel.app.player.VideoQuality.describe(d.qualities, d.qualityAuto)}",
+            color = Color.White, fontSize = 12.sp,
+        )
         // Six figures of kbps is not a readable number. Anything at or above
         // 10 Mbps reads as Mbps, which is how a person would say it.
         val netLabel = tv.enktel.app.player.StatsFormat.bitrate(s.bandwidthEstimate)
@@ -1430,7 +1442,7 @@ private fun StatsOverlay(
         // nothing here at all. See LiveRestarts.
         Text(
             "Restarts  ${tv.enktel.app.player.LiveRestarts.describe(d.restarts)}",
-            color = if (d.restarts.recent > 0) tv.enktel.app.ui.theme.EnktelLive else Color.White,
+            color = if (d.restarts.recent > 0 && d.restarts.unseen < d.restarts.count) tv.enktel.app.ui.theme.EnktelLive else Color.White,
             fontSize = 12.sp,
         )
         tv.enktel.app.ui.player.WatchdogLine(d.watchdog)
@@ -1933,6 +1945,9 @@ fun TrackPicker(
     onPick: (TrackChoice?) -> Unit,
     onClose: () -> Unit,
     offLabel: String = "Off",
+    offSelected: Boolean = tracks.none { it.selected },
+    /** Said once under the title. */
+    note: String? = null,
 ) {
     // Two things were wrong with this dialog beyond how it looked.
     //
@@ -1965,6 +1980,9 @@ fun TrackPicker(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(title, color = EnktelText, style = EnktelType.title)
+            if (note != null) {
+                Text(note, color = EnktelTextDim, style = EnktelType.body)
+            }
             if (tracks.isEmpty()) {
                 Text("No tracks available", color = EnktelTextDim, style = EnktelType.body)
             }
@@ -1981,7 +1999,7 @@ fun TrackPicker(
                     item {
                         TrackRow(
                             label = offLabel,
-                            selected = tracks.none { it.selected },
+                            selected = offSelected,
                             onClick = { onPick(null) },
                             modifier = Modifier.focusRequester(first),
                         )

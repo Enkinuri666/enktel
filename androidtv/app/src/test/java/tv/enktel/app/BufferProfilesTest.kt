@@ -59,8 +59,7 @@ class BufferProfilesTest {
         // The ceiling bounds how much buffer the LoadControl may HOLD — a
         // memory and latency bound. It is not a segment-window bound: a sliding
         // HLS playlist only ever hands over the segments it retains whatever the
-        // cap is (the 404 risk is the live-edge offset, LIVE_TARGET_OFFSET_MS,
-        // not the buffer size), and raw MPEG-TS has no playlist to overrun. The
+        // cap is, and raw MPEG-TS has no playlist to overrun. The
         // cap just keeps a 1 GB stick from holding more than it can afford.
         for (p in profiles) for (tv in listOf(true, false)) {
             val w = BufferProfiles.window(p, live = true, isTv = tv)
@@ -130,38 +129,6 @@ class BufferProfilesTest {
         )
     }
 
-    // ── live target offset ─────────────────────────────────────────────
-    //
-    // Nothing pinned the player to a distance behind the live edge, so it sat
-    // wherever the panel's playlist put it — often under a second, which
-    // leaves no headroom and turns any late segment into dropped frames.
-
-    @Test
-    fun `the live target offset leaves room to start playing`() {
-        // Playback cannot begin until playMs is buffered. An offset smaller
-        // than that would put the start position past the edge, and the player
-        // would spend the first seconds catching up to content that does not
-        // exist yet.
-        val starts = listOf("low", "balanced", "large").map { p ->
-            BufferProfiles.window(p, live = true, isTv = false).playMs
-        }
-        assertTrue(
-            "offset must exceed every live start threshold: $starts",
-            starts.all { BufferProfiles.LIVE_TARGET_OFFSET_MS > it },
-        )
-    }
-
-    @Test
-    fun `the live target offset stays inside a typical provider window`() {
-        // Same reasoning as LIVE_MAX_CEILING_MS: asking to sit further back
-        // than a provider keeps means asking for segments that have rolled
-        // off. Media3 clamps rather than fails, but requesting something
-        // unservable is not a thing to rely on being rescued from.
-        assertTrue(
-            BufferProfiles.LIVE_TARGET_OFFSET_MS <= BufferProfiles.LIVE_MAX_CEILING_MS,
-        )
-    }
-
     @Test
     fun byteCeilingFollowsTheHeap() {
         // Fire TV Stick Lite: 128 MB heap. A quarter for VOD, a sixth for live.
@@ -195,5 +162,20 @@ class BufferProfilesTest {
     fun timeOverridesBytesOnlyWhereMemoryAllows() {
         assertTrue(BufferProfiles.prioritizeTime(lowRam = false))
         assertTrue(!BufferProfiles.prioritizeTime(lowRam = true))
+        assertTrue(!BufferProfiles.prioritizeTime(lowRam = false, live = true))
+    }
+
+    @Test
+    fun aLiveChannelIsKeptFull() {
+        for (profile in listOf("low", "balanced", "large")) {
+            for (override in listOf(0, 8_000, 60_000)) {
+                val live = BufferProfiles.withMinOverride(BufferProfiles.window(profile, live = true, isTv = false), override)
+                assertEquals(live.maxMs, BufferProfiles.loadAgainBelowMs(live, live = true))
+                // What Media3 asserts of the four numbers it is given.
+                assertTrue(live.rebufMs <= BufferProfiles.loadAgainBelowMs(live, live = true))
+                val film = BufferProfiles.withMinOverride(BufferProfiles.window(profile, live = false, isTv = false), override)
+                assertEquals(film.minMs, BufferProfiles.loadAgainBelowMs(film, live = false))
+            }
+        }
     }
 }

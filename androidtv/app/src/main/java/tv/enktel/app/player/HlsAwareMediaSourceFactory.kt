@@ -33,6 +33,9 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
  * default, and writing it down means a future default change cannot quietly
  * add a segment download to every channel start.
  *
+ * It also reads playlists through [HlsRenewingSources], so a channel outlives
+ * the address the panel sent it to.
+ *
  * ### What still goes to the default factory
  *
  * Everything that is not HLS, and HLS with external subtitle files attached:
@@ -50,7 +53,7 @@ class HlsAwareMediaSourceFactory(
     chunkless: Boolean,
 ) : MediaSource.Factory {
 
-    private val hls: HlsMediaSource.Factory = HlsMediaSource.Factory(dataSourceFactory)
+    private val hls: HlsMediaSource.Factory = HlsMediaSource.Factory(HlsRenewingSources(dataSourceFactory))
         .setExtractorFactory(
             DefaultHlsExtractorFactory(
                 hlsPayloadFlags,

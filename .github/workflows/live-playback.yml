@@ -18,10 +18,20 @@ on:
       - 'androidtv/gradle/libs.versions.toml'
       - '.github/workflows/live-playback.yml'
       - '.github/scripts/live-playback.sh'
+      - '.github/scripts/make-test-channel.sh'
   workflow_dispatch:
+    inputs:
+      lab:
+        description: 'Cases of LongPlayLab to play instead of the tests, comma separated'
+        type: string
+        default: ''
+      minutes:
+        description: 'How long the soak cases run'
+        type: string
+        default: '100'
 
 concurrency:
-  group: live-playback-${{ github.ref }}
+  group: live-playback-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -30,7 +40,7 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 340
     defaults:
       run:
         working-directory: androidtv
@@ -50,18 +60,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      # Four minutes of test picture, cut into one-second pieces that join up
-      # into one continuous MPEG-TS. Made here rather than committed.
+      # Made here rather than committed. See TestBroadcast.kt.
       - name: Make the test channel
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          mkdir -p app/src/androidTest/assets/live
-          ffmpeg -v error -f lavfi -i "testsrc2=size=320x240:rate=25" \
-            -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 240 \
-            -c:v libx264 -preset veryfast -profile:v main -g 25 -keyint_min 25 -sc_threshold 0 \
-            -b:v 200k -maxrate 220k -bufsize 200k -c:a aac -b:a 64k -ac 2 \
-            -f segment -segment_time 1 -segment_format mpegts app/src/androidTest/assets/live/s%03d.ts
-          ls app/src/androidTest/assets/live | wc -l
+          # A mirror that stops answering would hold the job until it times out.
+          for _ in 1 2 3; do
+            sudo timeout 150 sh -c 'apt-get update -qq && apt-get install -y -qq ffmpeg' && break
+          done
+          bash ../.github/scripts/make-test-channel.sh app/src/androidTest/assets/live
 
       - name: Build
         run: ./gradlew :app:assembleMobileDebug :app:assembleMobileDebugAndroidTest --no-daemon
@@ -85,4 +91,4 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: androidtv
-          script: bash ../.github/scripts/live-playback.sh
+          script: bash ../.github/scripts/live-playback.sh "${{ inputs.lab }}" "${{ inputs.minutes }}"

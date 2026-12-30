@@ -33,32 +33,14 @@ package tv.enktel.app.player
  *
  * ### Why Media3 does not already do this
  *
- * It does, for HLS and DASH, and [PlayerEngine] asks it to: every live
- * MediaItem carries a `LiveConfiguration` with a six-second target offset and
- * a 0.97–1.03 speed range, and [BufferProfiles.LIVE_TARGET_OFFSET_MS]
- * documents why at length.
- *
- * On a raw TS stream none of it runs. `ExoPlayerImplInternal`'s
- * `shouldUseLivePlaybackSpeedControl` requires three things of the timeline's
- * window, and `ProgressiveMediaSource` — which is what plays a `.ts` URL —
- * satisfies exactly one:
- *
- * | condition | progressive TS |
- * | :--- | :--- |
- * | `window.isLive()` | **true** — `ProgressiveMediaPeriod` reports live for a stream of unknown duration, so the MediaItem's `LiveConfiguration` is carried onto the window |
- * | `window.isDynamic` | **false** — `SinglePeriodTimeline` is constructed with it hardcoded false |
- * | `windowStartTimeMs != C.TIME_UNSET` | **unset** — a progressive stream has no wall-clock anchor |
- *
- * So the live configuration is attached, inspected, and discarded. The target
- * offset and both speed bounds have only ever reached `.m3u8` channels, and
- * the raw-TS channels that make up most of an IPTV line have been running with
- * no cushion mechanism at all. That is not visible from anywhere in the app,
- * which is why it survived: the stats overlay reports the buffer, and a buffer
- * that never recovers looks identical to a connection that is merely slow.
- *
- * This object is the same idea driven by the signal a progressive stream does
- * have. There is no live edge to measure against, but there is a buffer level,
- * and the buffer level is what the viewer actually feels.
+ * It has a control of its own, for HLS and DASH, that steers by the clock on
+ * the wall: it compares the time of day written in the playlist with the
+ * device's. On an IPTV panel the first is often hours out and the second on a
+ * TV stick minutes, and it then plays a little too fast until nothing is
+ * buffered any more. [PlayerEngine] asks it for exactly 1× and leaves the job
+ * to this object, which steers by what the viewer actually feels: how much
+ * picture is in hand. A raw `.ts` channel never had any other control, because
+ * Media3 gives it no live edge to steer by.
  *
  * Pure, so the hysteresis can be tested rather than listened for.
  */
@@ -71,8 +53,7 @@ object LiveBufferPacer {
      * The speed used while the cushion is being rebuilt.
      *
      * Deliberately the same 3 % Media3's `DefaultLivePlaybackSpeedControl`
-     * uses, and the same figure [PlayerEngine] already asks for on HLS. A
-     * bigger correction would rebuild faster and start to be audible; the
+     * uses. A bigger correction would rebuild faster and start to be audible; the
      * point of this is that nobody notices it happening.
      */
     const val REBUILD_SPEED = 0.97f
@@ -82,25 +63,6 @@ object LiveBufferPacer {
 
     /** No cushion is rebuilt below this, whatever the profile asks for. */
     const val MIN_FLOOR_MS = 1_500
-
-    /**
-     * Does Media3's own live speed control apply to this timeline?
-     *
-     * The three conditions from `shouldUseLivePlaybackSpeedControl`, so the
-     * two mechanisms can never both be adjusting the speed. On HLS and DASH
-     * this answers true and the pacer stands down; on progressive it answers
-     * false and the pacer takes over.
-     *
-     * Asked of the live timeline rather than of the URL: a panel that serves a
-     * playlist from an extensionless path is routed to `HlsMediaSource` by
-     * [PlayerEngine]'s retry, and what the URL looked like says nothing about
-     * which media source ended up playing it.
-     */
-    fun media3PacesThis(isLive: Boolean, isDynamic: Boolean, windowStartTimeMs: Long): Boolean =
-        isLive && isDynamic && windowStartTimeMs != UNSET_TIME
-
-    /** `C.TIME_UNSET`, without dragging a Media3 import into a pure object. */
-    const val UNSET_TIME = Long.MIN_VALUE + 1
 
     /**
      * Below this the cushion is too thin and playback eases off.

@@ -26,6 +26,17 @@ package tv.enktel.app.player
  * VOD wants the opposite: the file is complete and static, nothing 404s, and
  * every second held in memory is a second of survivable bandwidth dip later.
  *
+ * ### How far behind the edge
+ *
+ * An HLS channel plays as far behind the broadcast as its playlist asks for,
+ * and three segments when it does not say. That is Media3's rule and the one in
+ * the HLS specification, and this app overrode it with six seconds until
+ * 1.113.2. A segment is usually ten. Six seconds behind the edge there is
+ * nothing left to play while the next segment is being made, so the channel
+ * ran dry every few seconds. On a playlist that carries the time of day it was
+ * worse: the six seconds were counted from the clock on the wall, so a channel
+ * whose newest segment was older than that started on the very last one.
+ *
  * ### Everything here is pure
  *
  * No Android types, no player. These four numbers decide whether channel
@@ -38,7 +49,8 @@ object BufferProfiles {
     /**
      * The four numbers `DefaultLoadControl.Builder.setBufferDurationsMs` takes.
      *
-     * @param minMs below this, the player resumes pulling from the network
+     * @param minMs what the player calls a healthy buffer. For a film it also
+     *   resumes pulling from the network below this; see [loadAgainBelowMs]
      * @param maxMs the player never holds more than this
      * @param playMs how much is needed before playback starts — this is
      *   time-to-first-frame, and on live it is how fast a channel zap feels
@@ -53,52 +65,13 @@ object BufferProfiles {
      * memory-and-latency bound, not a segment-window one. The old 15s value
      * conflated the two: a sliding HLS playlist can only hand over the segments
      * it still retains no matter how large this cap is (Media3 never requests a
-     * rolled-off file — that risk belongs to [LIVE_TARGET_OFFSET_MS], the live
-     * *edge* offset, not to the buffer size), and a raw MPEG-TS stream has no
+     * rolled-off file), and a raw MPEG-TS stream has no
      * playlist at all and can be buffered as far ahead as memory allows. So the
      * cap starved exactly the format — progressive TS over one throttled HTTP
      * connection — that most needs runway to ride out a dip. Forty seconds
      * gives that runway while staying well inside what a 1 GB stick can hold.
      */
     const val LIVE_MAX_CEILING_MS = 40_000
-
-    /**
-     * How far behind the live edge a live stream plays — **on HLS and DASH
-     * only**.
-     *
-     * Nothing set this before, so the player sat wherever the provider's
-     * playlist put it — which on IPTV panels is routinely a second or less.
-     * A stream running one second from the edge has no headroom at all: every
-     * segment that arrives a moment late arrives too late to show, and the
-     * renderer drops the frame. A tester reported 703 dropped frames on a
-     * 720p AVC channel with a 140 Mbps connection and a hardware decoder that
-     * handles 4K, which is not a bandwidth problem and not a decode problem.
-     * It is a stream with nowhere to fall back to.
-     *
-     * Six seconds buys that headroom. The cost is being six seconds further
-     * behind the broadcast, which is the trade being made deliberately: this
-     * is a stability setting, not a latency one.
-     *
-     * Media3 clamps the request to what the live window can actually support,
-     * so a panel with a short playlist gets as much offset as it has rather
-     * than a request to seek behind content that has already rolled off.
-     *
-     * ### What this does not reach
-     *
-     * A raw MPEG-TS channel gets none of it. `ProgressiveMediaSource` builds a
-     * timeline that is live but not dynamic and has no wall-clock anchor, and
-     * `ExoPlayerImplInternal.shouldUseLivePlaybackSpeedControl` requires all
-     * three before it will look at a `LiveConfiguration` at all — so the
-     * offset and the 0.97–1.03 speed range are attached to every live
-     * MediaItem and then discarded on most of them. [LiveBufferPacer] is the
-     * equivalent for those streams, driven by the buffer level rather than by
-     * a live edge that a progressive stream does not have.
-     *
-     * One number to change if the balance is ever wrong — and worth knowing
-     * that the "low" buffer profile exists for viewers who complain about
-     * being behind the broadcast, so it feels this most.
-     */
-    const val LIVE_TARGET_OFFSET_MS = 6_000L
 
     /**
      * Live buffering is meaningless without somewhere to put it, but a big
@@ -155,8 +128,27 @@ object BufferProfiles {
      * device with memory to spare, and exactly how a 4K film runs a 1 GB stick
      * out of heap. So the byte ceiling only binds on low-RAM devices, where
      * it is the thing standing between a stall and an OutOfMemoryError.
+     *
+     * And on live, whose minimum is the whole window (see [loadAgainBelowMs]):
+     * with time first, forty seconds of a 4K channel would be held whatever
+     * they weigh.
      */
-    fun prioritizeTime(lowRam: Boolean): Boolean = !lowRam
+    fun prioritizeTime(lowRam: Boolean, live: Boolean = false): Boolean = !lowRam && !live
+
+    /**
+     * How low the buffer may run before the player loads again, which is what
+     * Media3 means by the minimum.
+     *
+     * A film can run down to [Window.minMs]: the rest of it is a request away.
+     * A live channel is kept full. The player used to fill up to
+     * [Window.maxMs], stop, and let the picture eat the lot down to four
+     * seconds before it asked for more. On HLS that threw away the thirty
+     * seconds a channel starts behind the broadcast, so a line that got slow at
+     * the wrong moment had four seconds to be found out in. On a raw channel it
+     * left the connection unread for as long, and a panel hangs up on a viewer
+     * who does not read.
+     */
+    fun loadAgainBelowMs(w: Window, live: Boolean): Int = if (live) w.maxMs else w.minMs
 
     /**
      * The window for [profile], adjusted for what is actually playing.

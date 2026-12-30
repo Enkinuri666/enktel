@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tv.enktel.app.player.LiveRecovery
 import tv.enktel.app.player.LiveRecovery.Action
+import tv.enktel.app.player.SteadyStream
 
 /**
  * A tester reported live TV stuttering and visibly reconnecting every few
@@ -244,5 +245,36 @@ class LiveRecoveryTest {
             "retry schedule is ${worstCase}ms against a ${LiveRecovery.VOD_STALL_MS}ms watchdog",
             worstCase < LiveRecovery.VOD_STALL_MS,
         )
+    }
+
+    // ---- a channel that was playing ---------------------------------------
+
+    @Test
+    fun `only the way to the channel gets better by itself`() {
+        assertTrue(LiveRecovery.mayPass(badStatus))
+        assertTrue(LiveRecovery.mayPass(notFound))
+        assertTrue(LiveRecovery.mayPass(PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
+        assertTrue("a web page in place of the channel", LiveRecovery.mayPass(malformed))
+        assertFalse(LiveRecovery.mayPass(decoder))
+        assertFalse(LiveRecovery.mayPass(PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED))
+        assertFalse(LiveRecovery.mayPass(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED))
+    }
+
+    @Test
+    fun `a raw channel that gave up is not opened again underneath the player`() {
+        val gaveUp = java.io.IOException(SteadyStream.GaveUp(SteadyStream.Why.CUT_SHORT, null))
+        assertEquals(SteadyStream.Why.CUT_SHORT, LiveRecovery.gaveUpIn(gaveUp))
+        assertTrue(LiveRecovery.isTerminalLoadError(gaveUp))
+        assertEquals(null, LiveRecovery.gaveUpIn(java.io.IOException("reset")))
+    }
+
+    @Test
+    fun `the viewer hears whether it is the panel`() {
+        fun why(e: Throwable?) = LiveRecovery.whyGone(e)
+        val repeats = SteadyStream.GaveUp(SteadyStream.Why.ONLY_REPEATS, null)
+        assertTrue(why(repeats).contains("same few seconds"))
+        assertTrue(why(tv.enktel.app.data.net.StreamBlockedException(403, "")).contains("HTTP 403"))
+        assertTrue(why(null).contains("stopped sending"))
+        for (e in listOf(repeats, null)) assertTrue(why(e).endsWith(" Still trying."))
     }
 }

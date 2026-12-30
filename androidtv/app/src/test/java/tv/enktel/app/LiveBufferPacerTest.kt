@@ -37,47 +37,6 @@ class LiveBufferPacerTest {
     private fun speed(bufferedMs: Long, from: Float = LiveBufferPacer.NORMAL_SPEED) =
         LiveBufferPacer.speedFor(bufferedMs, from, balanced)
 
-    // ---- who is driving ----------------------------------------------------
-
-    @Test
-    fun `an HLS channel is Media3's to pace, not ours`() {
-        // A live, dynamic, wall-clock-anchored window is what HlsMediaSource
-        // publishes, and Media3's own control is the better one there: it can
-        // measure the distance to the live edge, which the buffer level only
-        // approximates.
-        assertTrue(LiveBufferPacer.media3PacesThis(isLive = true, isDynamic = true, windowStartTimeMs = 1_700_000_000_000L))
-    }
-
-    @Test
-    fun `a raw TS channel is nobody's until this object exists`() {
-        // The bug. ProgressiveMediaSource reports live — it is a stream of
-        // unknown duration — so the MediaItem's LiveConfiguration rides along
-        // on the window and looks applied. It is not: the window is not
-        // dynamic and has no wall-clock start, so Media3 skips its live speed
-        // control entirely and the six-second target offset the app asks for
-        // is read and discarded.
-        assertFalse(
-            LiveBufferPacer.media3PacesThis(
-                isLive = true,
-                isDynamic = false,
-                windowStartTimeMs = LiveBufferPacer.UNSET_TIME,
-            ),
-        )
-        // Each condition alone is enough to disqualify it.
-        assertFalse(LiveBufferPacer.media3PacesThis(true, true, LiveBufferPacer.UNSET_TIME))
-        assertFalse(LiveBufferPacer.media3PacesThis(true, false, 1L))
-        assertFalse(LiveBufferPacer.media3PacesThis(false, true, 1L))
-    }
-
-    @Test
-    fun `the unset sentinel is the one Media3 actually uses`() {
-        // C.TIME_UNSET, written out rather than imported so this object stays
-        // free of Media3. If the two ever disagree, every progressive stream
-        // silently looks wall-clock anchored and the pacer stands down on the
-        // streams it exists for.
-        assertEquals(androidx.media3.common.C.TIME_UNSET, LiveBufferPacer.UNSET_TIME)
-    }
-
     // ---- the decision ------------------------------------------------------
 
     @Test

@@ -77,4 +77,20 @@ class LiveRestartsTest {
         assertEquals(Cause.CONNECTION_LOST, LiveRestarts.causeOf(IOException("unexpected end of stream")))
         assertEquals(Cause.CONNECTION_LOST, LiveRestarts.causeOf(null))
     }
+
+    @Test
+    fun restartsNobodySawAreToldApart() {
+        val r = tuned()
+        assertEquals("none", LiveRestarts.describe(r.snapshot(1_000)))
+        r.onUnseen()
+        assertEquals("the first connection is not a restart", 0, r.snapshot(1_000).unseen)
+        for (t in listOf(10_000L, 20_000L)) {
+            r.onEnded(Cause.PANEL_CLOSED)
+            r.onOpened(t)
+            r.onUnseen()
+        }
+        assertEquals("2× (2 in last 5 min), none of them seen  ·  last: the panel ended the stream, 1s ago", LiveRestarts.describe(r.snapshot(21_000)))
+        r.onOpened(30_000)
+        assertEquals("3× (3 in last 5 min), 2 not seen  ·  last: the connection was cut, 1s ago", LiveRestarts.describe(r.snapshot(31_000)))
+    }
 }

@@ -385,4 +385,28 @@ class PlaybackWatchdogTest {
         assertEquals(PlaybackWatchdog.Phase.FAILED, d.snapshot.phase)
         assertNull(run(d, 0, 60) { healthy(it, video = 0, position = 0) })
     }
+
+    // ---- a channel that reconnects by itself --------------------------------
+
+    @Test
+    fun aChannelThatIsOpeningItsNextConnectionIsNotRestarted() {
+        val d = dog()
+        assertNull(run(d, 0, 10) { healthy(it) })
+        // Forty seconds without a panel. A restart from here would hang up on
+        // the connection being opened, and lose the place in the stream.
+        assertNull(run(d, 11, 50) { waiting(it, silent = it * 1_000).copy(reconnecting = true) })
+        // Once it is connected and still nothing comes, the clock starts then.
+        val (t, _) = run(d, 51, 100) { waiting(it) }!!
+        assertEquals(61, t)
+    }
+
+    @Test
+    fun aChannelThatWasPlayingGetsAFreshLadder() {
+        val d = dog()
+        d.onTerminalError(FailReason.RETRIES_EXHAUSTED)
+        assertNull(run(d, 0, 60) { waiting(it) })
+        d.startOver()
+        val (_, decision) = run(d, 61, 120) { waiting(it) }!!
+        assertEquals(Tier.TIER_1, (decision as Decision.Recover).tier)
+    }
 }

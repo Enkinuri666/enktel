@@ -44,11 +44,14 @@ class LiveRestarts(
         val lastCause: Cause? = null,
         /** How long ago the last one was; -1 when there was none. */
         val lastAgoMs: Long = -1,
+        /** Those the viewer saw nothing of: the picture went on while the next connection was opened. */
+        val unseen: Int = 0,
     )
 
     private var opened = false
     private var pending: Cause? = null
     private var count = 0
+    private var unseen = 0
     private var lastCause: Cause? = null
     private var lastAtMs = 0L
     private val times = ArrayDeque<Long>()
@@ -58,6 +61,7 @@ class LiveRestarts(
         opened = false
         pending = null
         count = 0
+        unseen = 0
         lastCause = null
         lastAtMs = 0L
         times.clear()
@@ -89,11 +93,20 @@ class LiveRestarts(
         while (times.size > MAX_KEPT) times.removeFirst()
     }
 
+    /**
+     * The channel has gone on where it stopped, before the picture ran out.
+     * Called after the [onOpened] of the connection it went on with.
+     */
+    fun onUnseen() {
+        if (unseen < count) unseen++
+    }
+
     fun snapshot(nowMs: Long): Snapshot = Snapshot(
         count = count,
         recent = times.count { nowMs - it <= recentWindowMs },
         lastCause = lastCause,
         lastAgoMs = if (count == 0) -1 else (nowMs - lastAtMs).coerceAtLeast(0),
+        unseen = unseen,
     )
 
     companion object {
@@ -125,7 +138,12 @@ class LiveRestarts(
         fun describe(s: Snapshot): String {
             if (s.count == 0) return "none"
             val cause = s.lastCause?.let { "  ·  last: ${label(it)}" }.orEmpty()
-            return "${s.count}× (${s.recent} in last 5 min)$cause, ${s.lastAgoMs / 1000}s ago"
+            val unseen = when (s.unseen) {
+                0 -> ""
+                s.count -> ", none of them seen"
+                else -> ", ${s.unseen} not seen"
+            }
+            return "${s.count}× (${s.recent} in last 5 min)$unseen$cause, ${s.lastAgoMs / 1000}s ago"
         }
     }
 }

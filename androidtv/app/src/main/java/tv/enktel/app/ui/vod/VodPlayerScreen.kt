@@ -1347,11 +1347,15 @@ fun VodPlayerScreen(
                 "video" -> "Video Quality"
                 else -> "Subtitles"
             }
+            val tracks = engine.tracksOf(type)
+            val auto = engine.isQualityAuto
             TrackPicker(
                 title = title,
                 allowOff = trackMenu == "subs" || trackMenu == "video",
-                offLabel = if (trackMenu == "video") "Auto (adaptive)" else "Off",
-                tracks = engine.tracksOf(type),
+                offLabel = if (trackMenu == "video") engine.qualityLabel(tracks.size) else "Off",
+                offSelected = if (trackMenu == "video") auto else tracks.none { it.selected },
+                note = if (trackMenu == "video") engine.qualityNote(tracks.size) else null,
+                tracks = if (trackMenu == "video") tv.enktel.app.player.VideoQuality.rows(tracks, auto) else tracks,
                 onPick = { choice ->
                     engine.selectTrack(type, choice)
                     toaster.info(
