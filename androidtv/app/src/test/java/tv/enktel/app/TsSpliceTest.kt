@@ -185,6 +185,19 @@ class TsSpliceTest {
     }
 
     @Test
+    fun aSlowLineIsGivenTimeToCatchUp() {
+        val s = TsSplice()
+        s.play(tv.seconds(0..29))
+        s.all()
+        s.endOfConnection(0)
+        s.resume(0)
+        // Fifteen old seconds, at twice the speed they were broadcast.
+        for (n in 15..31) s.play(tv.seconds(n..n), atMs = (n - 15) * 500L)
+        assertEquals(Join.SAME_PACKET, s.lastJoin)
+        assertArrayEquals(tv.seconds(30..31), s.all())
+    }
+
+    @Test
     fun aPanelThatOnlyRepeatsItselfGivesNothing() {
         val s = TsSplice()
         s.play(tv.seconds(0..9))

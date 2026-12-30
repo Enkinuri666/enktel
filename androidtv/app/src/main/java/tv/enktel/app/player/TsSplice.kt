@@ -104,6 +104,7 @@ class TsSplice {
     private var held = ByteArray(64 * 1024)
     private var heldLen = 0
     private var leaderSeen = false
+    private var lookedFrom = 0L
     private var gap = false
     private var gapSinceMs = 0L
 
@@ -235,6 +236,7 @@ class TsSplice {
 
         val stamp = if (pid == leader) stamp(b, at) else -1L
         if (stamp >= 0) {
+            if (!leaderSeen) lookedFrom = stamp
             leaderSeen = true
             val ahead = apart(stamp, lead.raw)
             when {
@@ -255,7 +257,7 @@ class TsSplice {
                     start(Join.BY_CLOCK)
                     return
                 }
-                nowMs - lookingSinceMs > LOOK_MS && (randomAccess(b, at) || nowMs - lookingSinceMs > LOOK_MS * 2) -> {
+                nowMs - lookingSinceMs > patienceMs(stamp, nowMs) && (randomAccess(b, at) || nowMs - lookingSinceMs > LOOK_MS * 5) -> {
                     heldLen = 0
                     hold(b, at)
                     start(Join.BEHIND)
@@ -275,6 +277,14 @@ class TsSplice {
             if (nowMs - lookingSinceMs > LOOK_MS * 2) rearranged = true
         }
     }
+
+    /**
+     * How long to look. A slow line may still be receiving the seconds that
+     * every connection begins with. As long as they come clearly faster than
+     * they were broadcast, it will catch up.
+     */
+    private fun patienceMs(stamp: Long, nowMs: Long): Long =
+        if (apart(stamp, lookedFrom) / 90 > (nowMs - lookingSinceMs) * 3 / 2) LOOK_MS * 4 else LOOK_MS
 
     private enum class Before { NOTHING, EARLIER, THE_LAST_PICTURE }
     private var lastWas = Before.NOTHING
