@@ -46,7 +46,7 @@ class LongPlayLab {
         "hls-token" to (Rules(tokenLifeMs = 40_000) to Setup(120, "m3u8")),
         "hls-abr" to (
             Rules(linkBps = { t -> if (t in 60_000..120_000) 800_000 else 12_000_000 }) to
-                Setup(190, "m3u8", line = 0, without = TestViewer.CROPS_WHEN_IT_GROWS)
+                Setup(190, "m3u8", line = 0, without = TestViewer.KEEPS_THE_FIRST_SIZE)
         ),
         "hls4-abr-default-decoder" to (
             Rules(hlsSegmentSec = 4, linkBps = { t -> if (t in 60_000..120_000) 800_000 else 12_000_000 }) to
@@ -54,7 +54,7 @@ class LongPlayLab {
         ),
         "hls4-abr" to (
             Rules(hlsSegmentSec = 4, linkBps = { t -> if (t in 60_000..120_000) 800_000 else 12_000_000 }) to
-                Setup(190, "m3u8", line = 0, without = TestViewer.CROPS_WHEN_IT_GROWS)
+                Setup(190, "m3u8", line = 0, without = TestViewer.KEEPS_THE_FIRST_SIZE)
         ),
         // An evening: the panel hangs up every ten minutes and takes three
         // seconds to notice, or its addresses run out every quarter of an hour.

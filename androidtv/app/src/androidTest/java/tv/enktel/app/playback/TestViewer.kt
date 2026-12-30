@@ -39,7 +39,7 @@ object TestViewer {
         val engineForLive: Boolean = true,
         val httpEngine: Boolean = false,
         val minBufferMs: Int = 0,
-        /** Decoders the app is not to use. See [CROPS_WHEN_IT_GROWS]. */
+        /** Decoders the app is not to use. See [KEEPS_THE_FIRST_SIZE]. */
         val without: Set<String> = emptySet(),
         /** Called every quarter second with the time watched so far. */
         val onTick: (Long) -> Unit = {},
@@ -79,11 +79,11 @@ object TestViewer {
     }
 
     /**
-     * The emulator's own decoder. When the picture gets larger in the middle
-     * of a channel it goes on handing over the smaller size, and shows the
-     * top left corner.
+     * The emulator's own decoder. When the picture changes size in the middle
+     * of a channel it can go on handing over the size it had, with only the
+     * top left corner of a larger picture in it.
      */
-    val CROPS_WHEN_IT_GROWS = setOf("c2.goldfish.h264.decoder", "OMX.android.goldfish.h264.decoder")
+    val KEEPS_THE_FIRST_SIZE = setOf("c2.goldfish.h264.decoder", "OMX.android.goldfish.h264.decoder")
 
     const val STALL_MS = 700L
     private const val STEP_MS = 250L
