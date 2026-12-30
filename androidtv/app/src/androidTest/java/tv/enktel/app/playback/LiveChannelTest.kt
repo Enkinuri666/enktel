@@ -106,18 +106,20 @@ class LiveChannelTest {
 
     @Test fun anHlsChannelFollowsTheConnection() {
         // Plenty, then too little for all but the lowest quality, then plenty.
-        val slow = 45_000L..90_000L
-        val s = watch(
-            Rules(hlsSegmentSec = 4, linkBps = { if (it in slow) 700_000 else 12_000_000 }),
-            Setup(150, "m3u8", line = 0), "low", "mid", "high",
-        )
-        assertPlaysOn(s, stalledUpToMs = 3_000)
-        val heights = s.heights.map { it.second }
-        val best = FakePanel.QUALITIES.last().second
-        val least = FakePanel.QUALITIES.first().second
-        assertTrue("best while there is room: $s", s.heights.any { it.first < slow.first && it.second == best })
-        assertTrue("least while there is not: $s", s.heights.any { it.first in slow && it.second == least })
-        assertEquals("and the best again: $s", best, heights.last())
+        val slow = 45_000L..95_000L
+        for (segmentSec in listOf(4, 10)) {
+            val s = watch(
+                Rules(hlsSegmentSec = segmentSec, linkBps = { if (it in slow) 700_000 else 12_000_000 }),
+                Setup(165, "m3u8", line = 0), "low", "mid", "high",
+            )
+            assertPlaysOn(s)
+            val heights = s.heights.map { it.second }
+            val best = FakePanel.QUALITIES.last().second
+            val least = FakePanel.QUALITIES.first().second
+            assertTrue("best while there is room: $s", s.heights.any { it.first < slow.first && it.second == best })
+            assertTrue("least while there is not: $s", s.heights.any { it.first in slow.first..slow.last + 30_000 && it.second == least })
+            assertEquals("and the best again: $s", best, heights.last())
+        }
     }
 
     @Test fun aChannelOnAnEngineBuiltForFilmsDoesNotReplayItself() {

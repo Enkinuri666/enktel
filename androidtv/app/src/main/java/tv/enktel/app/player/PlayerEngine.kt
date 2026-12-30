@@ -367,14 +367,14 @@ class PlayerEngine(
 
 
     private val bandwidthMeter = DefaultBandwidthMeter.getSingletonInstance(context)
-    // Track selection: explicitly pair DefaultTrackSelector with an
-    // AdaptiveTrackSelection factory so ABR (adaptive bitrate) is on by
-    // default for HLS/DASH streams that publish multiple renditions. The
+    // Track selection: explicitly pair DefaultTrackSelector with an adaptive
+    // factory so ABR (adaptive bitrate) is on by default for HLS/DASH streams
+    // that publish multiple renditions. See QuickAdaptation. The
     // user can then override the adaptive pick per-track through the
     // Video/Audio quality dialog (see selectTrack / videoQualityOptions).
     val trackSelector = DefaultTrackSelector(
         context,
-        androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.Factory(),
+        QuickAdaptation(),
     ).apply {
         if (lockToTopBitrate) {
             parameters = buildUponParameters()
